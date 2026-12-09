@@ -39,4 +39,13 @@ export const artwork = {
   savePrefs: require('../../assets/figma/7ddcc.svg'),
   find: require('../../assets/figma/7cd99.svg'),
   logout: require('../../assets/figma/3477c.svg'),
+  checkDeparture: require('../../assets/figma/4d017.svg'),
+  estimateDeparture: require('../../assets/figma/d4ebf.svg'),
+  motorcycle: require('../../assets/figma/0bd3e.svg'),
+  car: require('../../assets/figma/2b8c6.svg'),
+  applyDeparture: require('../../assets/figma/54b71.svg'),
+  busAccess: require('../../assets/figma/f2609.svg'),
+  busRoute: require('../../assets/figma/d0137.svg'),
+  boardBus: require('../../assets/figma/13da3.svg'),
+  exitBus: require('../../assets/figma/604a0.svg'),
 };

@@ -1,8 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Linking, ScrollView, View } from 'react-native';
 import { Attribution, Button, Gradient, Header, Icon, Notice, Sheet, Tag, Txt, report, styles } from '../components/Ui';
 import { Bookmark, Photo, placeSetting } from '../components/Destinations';
 import PlaceGallery from '../components/PlaceGallery';
+import BusAccessCard from '../components/BusAccessCard';
 import { useTravel } from '../context/TravelContext';
 import useCommonsPhotoSearch from '../hooks/useCommonsPhotoSearch';
 import useResource from '../hooks/useResource';
@@ -16,7 +17,7 @@ const open = url => Linking.openURL(url).catch(report);
 
 export default function DetailScreen({ navigation, route }) {
   const initial = route.params.place;
-  const { isSaved, toggleSaved } = useTravel();
+  const { coordinates, isSaved, toggleSaved } = useTravel();
   const load = useCallback(signal => request('/places/' + encodeURIComponent(initial.id), { signal }), [initial.id]);
   const detail = useResource(load);
   const place = {
@@ -26,6 +27,7 @@ export default function DetailScreen({ navigation, route }) {
     distance_m: initial.distance_m ?? detail.data?.place?.distance_m,
   };
   const { lat, lng } = place;
+  const destination = useMemo(() => ({ lat, lng }), [lat, lng]);
   const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
   const loadWeather = useCallback(signal => hasCoords ? request('/context', { query: { lat, lng }, signal }) : null, [hasCoords, lat, lng]);
   const forecast = useResource(loadWeather);
@@ -97,6 +99,7 @@ export default function DetailScreen({ navigation, route }) {
         </View>)}
         {!rows.length ? <Txt size={12}>Informasi tambahan belum tersedia.</Txt> : null}
       </View>
+      <BusAccessCard origin={coordinates} destination={destination} />
       <View style={{ gap: 8 }}>
         <Button title="Rencanakan Besok" icon="calendarLight" onPress={() => navigation.navigate('PlanForm', { place })} />
         <View style={styles.row}>

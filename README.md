@@ -22,3 +22,21 @@ Aplikasi memakai `https://sabeb.stei.fun/api` secara bawaan. Untuk memakai serve
 
 Masuk atau daftar, isi survei jika akun belum onboarding, lalu izinkan GPS atau cari nama kota. Dari tab Jelajah, buka destinasi, simpan tempat, dan buat rencana. Gunakan tab Profil untuk mengubah minat dan radius. Tampilan menggunakan data dari API, sehingga destinasi, foto yang tersedia, cuaca, dan jadwal mengikuti lokasi dan akun.
 
+## OnTime dan Bis.In
+
+Kartu **Akses Bus** membaca rute, urutan halte, posisi, dan data okupansi simulasi dari endpoint publik Bis.In. Aplikasi memilih halte naik dan turun pada rute yang sama dengan akses terdekat dari titik asal dan destinasi. Untuk prediksi OnTime serta ETA Bis.In, aplikasi memanggil dua endpoint terautentikasi di bawah alamat API Delight Travel, atau di `EXPO_PUBLIC_PARTNER_API_URL` bila alamat perantaranya terpisah.
+
+- `POST /api/partners/ontime/predict`
+- `GET /api/partners/bisin/arrivals?stop_id=...`
+
+Perantara tersedia di `server/partner-gateway.cjs`. Untuk menjalankan uji lokal di jaringan yang sama dengan HP, buat `.env.partner` dengan isian berikut. Masing-masing key dikeluarkan oleh kelompok mitranya.
+
+```dotenv
+ONTIME_API_KEY=
+BISIN_API_KEY=
+PARTNER_GATEWAY_HOST=0.0.0.0
+PARTNER_GATEWAY_PORT=8091
+```
+
+Jalankan `npm run partner:gateway`. Perantara memeriksa sesi Delight Travel sebelum meneruskan permintaan dan menyimpan key di sisi server. Isi `EXPO_PUBLIC_PARTNER_API_URL=http://IP-KOMPUTER:8091/api` di `.env`, lalu mulai ulang Metro. Saat dipasang di STB, arahkan kedua rute tersebut ke perantara melalui HTTPS dan simpan key di konfigurasi server. Gunakan `GET /api/partners/health` untuk memeriksa apakah kedua key telah dikonfigurasi.
+

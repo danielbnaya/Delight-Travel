@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(path, { token, method = 'GET', body, query, signal } = {}) {
+export async function request(path, { token, method = 'GET', body, query, signal, base = baseUrl, timeoutMs = 45000 } = {}) {
   const search = Object.entries(query || {})
     .filter(([, value]) => value != null)
     .map(([key, value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value))
@@ -17,10 +17,10 @@ export async function request(path, { token, method = 'GET', body, query, signal
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort);
   if (signal?.aborted) abort();
-  const timeout = setTimeout(abort, 45000);
+  const timeout = setTimeout(abort, timeoutMs);
 
   try {
-    const response = await fetch(baseUrl + path + (search ? '?' + search : ''), {
+    const response = await fetch(base + path + (search ? '?' + search : ''), {
       method,
       headers: {
         Accept: 'application/json',

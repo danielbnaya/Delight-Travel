@@ -29,12 +29,12 @@ export function Gradient({ style, children, colors = darkGradient }) {
   return <LinearGradient colors={colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={style}>{children}</LinearGradient>;
 }
 
-export function Button({ title, icon, trailingIcon, onPress, variant = 'primary', disabled, busy, compact, style }) {
+export function Button({ title, icon, iconSize, trailingIcon, onPress, variant = 'primary', disabled, busy, compact, style }) {
   const primary = variant === 'primary';
   const color = primary ? COLORS.background : variant === 'danger' ? COLORS.danger : COLORS.ink;
   const content = busy ? <ActivityIndicator color={color} /> : (
     <View style={styles.buttonRow}>
-      {icon ? <Icon name={icon} color={color} size={compact ? 14 : 16} /> : null}
+      {icon ? <Icon name={icon} color={color} size={iconSize || (compact ? 14 : 16)} /> : null}
       <Txt kind="strong" color={color} size={compact ? 12 : 14} style={{ textAlign: 'center' }}>{title}</Txt>
       {trailingIcon ? <Icon name={trailingIcon} color={color} /> : null}
     </View>

@@ -1,10 +1,29 @@
+import { remotePhotoSource, wikimediaUserAgent } from '../utils/wikimedia.js';
+
 const endpoint = 'https://commons.wikimedia.org/w/api.php';
-const commonsError = 'Foto dari Wikimedia Commons belum bisa dimuat.';
 const searchRadius = 450;
 const cacheLifetime = 20 * 60 * 1000;
 const searchCache = new Map();
 const pendingSearches = new Map();
 let retryAllowedAt = 0;
+
+const errorMessages = {
+  network: 'Perangkat belum bisa terhubung ke Wikimedia Commons.',
+  timeout: 'Wikimedia Commons terlalu lama merespons.',
+  busy: 'Pencarian Wikimedia Commons sedang sibuk.',
+  limited: 'Wikimedia Commons membatasi permintaan. Coba lagi sebentar.',
+  invalid: 'Respons Wikimedia Commons tidak dapat dibaca.',
+  rejected: 'Wikimedia Commons menolak permintaan pencarian foto.',
+};
+
+class CommonsPhotoError extends Error {
+  constructor(kind, status, code) {
+    super(errorMessages[kind] + (status && status !== 200 ? ' (HTTP ' + status + ')' : ''));
+    this.kind = kind;
+    this.status = status;
+    this.code = code;
+  }
+}
 
 async function fetchCommons(url, signal) {
   const controller = new AbortController();
@@ -16,22 +35,29 @@ async function fetchCommons(url, signal) {
   try {
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { 'Api-User-Agent': 'DelightTravel/2.0 (https://sabeb.stei.fun/api/docs)' },
+      headers: { 'User-Agent': wikimediaUserAgent, 'Api-User-Agent': wikimediaUserAgent },
     });
-    return { response, data: response.ok ? await response.json() : null };
+    return { response, data: response.ok ? await response.json().catch(() => null) : null };
+  } catch {
+    return { failure: new CommonsPhotoError(controller.signal.aborted ? 'timeout' : 'network') };
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener('abort', abort);
   }
 }
 
-function retryDelay(response, errorCode) {
-  if (!response) return 1200;
-  const limited = response.status === 429 || errorCode === 'ratelimited' || errorCode === 'maxlag';
-  const busy = response.status >= 500 || errorCode === 'cirrussearch-too-busy-error';
-  if (!limited && !busy) return null;
+function responseFailure(response, data) {
+  const code = data?.error?.code;
+  const status = response.status;
+  if (status === 429 || code === 'ratelimited' || code === 'maxlag') return new CommonsPhotoError('limited', status, code);
+  if (status >= 500 || code === 'cirrussearch-too-busy-error') return new CommonsPhotoError('busy', status, code);
+  return new CommonsPhotoError(response.ok && !data ? 'invalid' : 'rejected', status, code);
+}
 
-  const header = response.headers.get('Retry-After');
+function retryDelay(response, failure) {
+  if (failure.kind === 'rejected') return null;
+  const limited = failure.kind === 'limited';
+  const header = response?.headers.get('Retry-After');
   const delay = header && (/^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now());
   const wait = Number.isFinite(delay) ? Math.max(1200, delay) : limited ? 5000 : 1200;
   if (limited || header) retryAllowedAt = Math.max(retryAllowedAt, Date.now() + wait);
@@ -39,32 +65,44 @@ function retryDelay(response, errorCode) {
 }
 
 async function queryCommons(url, signal) {
+  let failure;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (signal?.aborted || Date.now() < retryAllowedAt) break;
-    const { response, data } = await fetchCommons(url, signal).catch(() => ({}));
+    if (signal?.aborted) throw new CommonsPhotoError('timeout');
+    if (Date.now() < retryAllowedAt) throw failure || new CommonsPhotoError('limited');
+    const { response, data, failure: networkFailure } = await fetchCommons(url, signal);
     if (response?.ok && data && !data.error) return data;
 
-    const delay = retryDelay(response, data?.error?.code);
+    failure = networkFailure || responseFailure(response, data);
+    const delay = retryDelay(response, failure);
     if (attempt || delay === null || delay > 5000 || signal?.aborted) break;
     await new Promise(resolve => setTimeout(resolve, delay));
   }
-  throw new Error(commonsError);
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    console.info('[Wikimedia Commons]', failure.kind, failure.status ?? '', failure.code ?? '');
+  }
+  throw failure;
 }
 
-async function requestPhotos(generatorParams, signal) {
-  const params = {
+function commonsQuery(params, signal) {
+  const queryParams = {
     action: 'query',
     format: 'json',
     formatversion: '2',
     origin: '*',
-    ...generatorParams,
+    ...params,
+  };
+  const query = Object.entries(queryParams).map(([key, value]) => key + '=' + encodeURIComponent(value)).join('&');
+  return queryCommons(endpoint + '?' + query, signal);
+}
+
+async function requestPhotos(photoParams, signal) {
+  const data = await commonsQuery({
+    ...photoParams,
     prop: 'imageinfo|coordinates',
     iiprop: 'url|mime|extmetadata',
     iiextmetadatafilter: 'Artist|LicenseShortName|LicenseUrl',
     iiurlwidth: '800',
-  };
-  const query = Object.entries(params).map(([key, value]) => key + '=' + encodeURIComponent(value)).join('&');
-  const data = await queryCommons(endpoint + '?' + query, signal);
+  }, signal);
   return (data.query?.pages || []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).flatMap(page => {
     const info = page.imageinfo?.[0];
     const uri = info?.thumburl || info?.url;
@@ -72,7 +110,7 @@ async function requestPhotos(generatorParams, signal) {
 
     const metadata = info.extmetadata;
     return [{
-      source: { uri },
+      source: remotePhotoSource(uri),
       label: page.title.replace(/^File:/, '').replace(/\.[^.]+$/, ''),
       url: info.descriptionurl,
       author: metadata?.Artist?.value?.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(),
@@ -116,11 +154,40 @@ function hasPhotoCredits(photo) {
   return Boolean(photo.license && photo.url && (!/^CC BY/i.test(photo.license) || photo.author));
 }
 
+async function loadNearbyPhotos(lat, lng, nearPlace) {
+  try {
+    const data = await commonsQuery({
+      list: 'geosearch',
+      gsnamespace: '6',
+      gsprimary: 'primary',
+      gslimit: '8',
+      gsradius: String(searchRadius),
+      gscoord: lat + '|' + lng,
+    });
+    const ids = (data.query?.geosearch || []).map(item => item.pageid);
+    if (!ids.length) return [];
+    const photos = await requestPhotos({ pageids: ids.join('|') });
+    return photos;
+  } catch (error) {
+    if (error.kind !== 'busy' && error.kind !== 'timeout') throw error;
+    return requestPhotos({
+      generator: 'search',
+      gsrnamespace: '6',
+      gsrlimit: '8',
+      gsrsearch: nearPlace,
+    });
+  }
+}
+
 async function searchPhotos({ name, lat, lng }) {
   const nameWords = [...new Set(words(name).filter(word => word.length >= 2))];
   const searchTerms = nameWords.map(word => 'intitle:' + word).join(' ');
   const nearPlace = 'nearcoord:' + searchRadius + 'm,' + lat + ',' + lng;
-  let searchFailed = false;
+  const matching = photo => {
+    const titleWords = new Set(words(photo.label));
+    return nameWords.length >= 2 && hasPhotoCredits(photo) && isNearby(photo, lat, lng, 150) &&
+      nameWords.every(word => titleWords.has(word));
+  };
 
   if (nameWords.length >= 2) {
     try {
@@ -130,26 +197,17 @@ async function searchPhotos({ name, lat, lng }) {
         gsrlimit: '10',
         gsrsearch: searchTerms + ' ' + nearPlace,
       });
-      const matches = named.filter(photo => {
-        const titleWords = new Set(words(photo.label));
-        return hasPhotoCredits(photo) && isNearby(photo, lat, lng, 150) &&
-          nameWords.every(word => titleWords.has(word));
-      }).slice(0, 3);
+      const matches = named.filter(matching).slice(0, 3);
       if (matches.length) return { matches, nearby: [] };
-    } catch {
-      searchFailed = true;
+    } catch (error) {
+      if (error.kind === 'network' || error.kind === 'limited' || error.status === 403) throw error;
     }
   }
 
-  const nearby = (await requestPhotos({
-    generator: 'search',
-    gsrnamespace: '6',
-    gsrlimit: '8',
-    gsrsearch: nearPlace,
-  })).filter(photo => hasPhotoCredits(photo) && isNearby(photo, lat, lng)).slice(0, 3);
-
-  if (searchFailed && !nearby.length) throw new Error(commonsError);
-  return { matches: [], nearby };
+  const nearby = (await loadNearbyPhotos(lat, lng, nearPlace))
+    .filter(photo => hasPhotoCredits(photo) && isNearby(photo, lat, lng));
+  const matches = nearby.filter(matching).slice(0, 3);
+  return { matches, nearby: matches.length ? [] : nearby.slice(0, 3) };
 }
 
 export function findCommonsPhotos(place) {

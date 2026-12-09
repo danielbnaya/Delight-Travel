@@ -6,6 +6,7 @@
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
+    "partner:gateway": "node --env-file-if-exists=.env.partner server/partner-gateway.cjs",
     "check": "expo export --platform android --output-dir dist"
   },
   "dependencies": {

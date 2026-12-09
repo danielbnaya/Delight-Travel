@@ -1,3 +1,5 @@
+import { remotePhotoSource } from '../utils/wikimedia.js';
+
 const commons = 'https://commons.wikimedia.org';
 
 function linkedPhoto(value, label) {
@@ -7,14 +9,14 @@ function linkedPhoto(value, label) {
   if (file) {
     const encodedFile = encodeURIComponent(file.trim().replaceAll(' ', '_'));
     return {
-      source: { uri: commons + '/wiki/Special:FilePath/' + encodedFile + '?width=960' },
+      source: remotePhotoSource(commons + '/wiki/Special:FilePath/' + encodedFile + '?width=960'),
       url: commons + '/wiki/File:' + encodedFile,
       label,
     };
   }
   const wikiPage = url.match(/^https:\/\/commons\.wikimedia\.org\/wiki\/File:(.+)$/i)?.[1];
-  if (wikiPage) return { source: { uri: commons + '/wiki/Special:FilePath/' + wikiPage + '?width=960' }, url, label };
-  if (/^https:\/\//i.test(url)) return { source: { uri: url }, url, label };
+  if (wikiPage) return { source: remotePhotoSource(commons + '/wiki/Special:FilePath/' + wikiPage + '?width=960'), url, label };
+  if (/^https:\/\//i.test(url)) return { source: remotePhotoSource(url), url, label };
   return null;
 }
 

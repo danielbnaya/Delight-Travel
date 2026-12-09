@@ -56,7 +56,7 @@ export default function ExploreScreen({ navigation }) {
   if (searchPhoto && !photos.matches.length) {
     if (photos.loading) photoStatus = 'Mencari foto destinasi…';
     else if (photos.nearby.length) photoStatus = 'Foto sekitar tersedia di detail.';
-    else if (photos.error) photoStatus = 'Pencarian foto belum bisa dimuat.';
+    else if (photos.error) photoStatus = photos.error;
     else photoStatus = 'Foto destinasi belum tersedia.';
   }
   const choosingCategory = filter !== 'all' && !category.error && category.data?.filter !== filter;
