@@ -22,7 +22,7 @@ const nominatim = require('../services/nominatim');
 const { rankPlaces } = require('../services/scoring');
 const { defaultWeights } = require('../services/survey');
 const { CATEGORIES } = require('../services/categorize');
-const { advisory, bestWindow } = require('./context');
+const { advisory, bestWindow, forecastContext } = require('./context');
 
 const router = express.Router();
 
@@ -60,6 +60,7 @@ function loadPrefs(userId) {
 router.get('/', partnerAccess('recommendations:read'), optionalAuth, rateLimit(), async (req, res, next) => {
   try {
     const { lat, lng } = assertInServiceArea(req.query.lat, req.query.lng);
+    const selection = weatherSvc.parseForecastSelection(req.query);
     const prefs = loadPrefs(req.user?.sub);
 
     // Prioritas radius: query param > preferensi user > 5 km
@@ -83,7 +84,9 @@ router.get('/', partnerAccess('recommendations:read'), optionalAuth, rateLimit()
 
     if (poiRes.status === 'rejected') throw poiRes.reason;
 
-    const weather = wxRes.status === 'fulfilled' ? wxRes.value.weather : null;
+    const weatherResult = wxRes.status === 'fulfilled' ? wxRes.value : null;
+    const forecast = forecastContext(weatherResult, selection);
+    const weather = forecast ? forecast.weather : weatherResult?.weather ?? null;
 
     let places = poiRes.value.places;
     if (catFilter) places = places.filter((p) => catFilter.includes(p.category));
@@ -112,10 +115,11 @@ router.get('/', partnerAccess('recommendations:read'), optionalAuth, rateLimit()
             condition: weather.condition,
             icon: weather.icon,
             temperature_c: weather.temperature_c,
-            is_wet: weather.is_wet,
+            is_wet: weather.is_wet ?? null,
           }
         : null,
-      advisory: advisory(weather),
+      advisory: forecast ? forecast.advisory : advisory(weather),
+      ...(forecast && { forecast }),
       total_candidates: places.length,
       recommendations: ranked.slice(0, limit),
       meta: {
@@ -143,6 +147,7 @@ router.get('/', partnerAccess('recommendations:read'), optionalAuth, rateLimit()
 router.get('/dashboard', optionalAuth, rateLimit(), async (req, res, next) => {
   try {
     const { lat, lng } = assertInServiceArea(req.query.lat, req.query.lng);
+    const selection = weatherSvc.parseForecastSelection(req.query);
     const prefs = loadPrefs(req.user?.sub);
     const radiusM = Math.min(
       20000,
@@ -157,7 +162,9 @@ router.get('/dashboard', optionalAuth, rateLimit(), async (req, res, next) => {
     ]);
 
     const location = locRes.status === 'fulfilled' ? locRes.value.location : null;
-    const weather = wxRes.status === 'fulfilled' ? wxRes.value.weather : null;
+    const weatherResult = wxRes.status === 'fulfilled' ? wxRes.value : null;
+    const weather = weatherResult?.weather ?? null;
+    const forecast = forecastContext(weatherResult, selection);
     const places = poiRes.status === 'fulfilled' ? poiRes.value.places : [];
 
     const degraded = [];
@@ -165,7 +172,7 @@ router.get('/dashboard', optionalAuth, rateLimit(), async (req, res, next) => {
     if (wxRes.status === 'rejected') degraded.push('open-meteo');
     if (poiRes.status === 'rejected') degraded.push('overpass');
 
-    const ranked = rankPlaces(places, prefs.weights, weather, radiusM);
+    const ranked = rankPlaces(places, prefs.weights, forecast ? forecast.weather : weather, radiusM);
 
     if (req.user?.sub && ranked.length) {
       const saved = new Set(
@@ -214,6 +221,8 @@ router.get('/dashboard', optionalAuth, rateLimit(), async (req, res, next) => {
         : null,
       advisory: advisory(weather),
       best_window_6h: weather ? bestWindow(weather.hourly_next_6h) : null,
+      ...(forecast && { forecast }),
+      forecast_dates: (weather?.daily || []).map(day => day.date),
       radius_m: radiusM,
       personalized: prefs.personalized,
       traveler_type: prefs.traveler_type || null,

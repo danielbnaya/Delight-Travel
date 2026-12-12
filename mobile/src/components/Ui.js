@@ -52,10 +52,10 @@ export function Button({ title, icon, iconSize, trailingIcon, onPress, variant =
   );
 }
 
-export function IconButton({ icon, label, onPress, style, color, disabled }) {
+export function IconButton({ icon, iconSize, label, onPress, style, color, disabled }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
     hitSlop={6} onPress={onPress} style={[styles.iconButton, style]}>
-    <Icon name={icon} color={color} />
+    <Icon name={icon} size={iconSize} color={color} />
   </Pressable>;
 }
 

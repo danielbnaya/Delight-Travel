@@ -22,7 +22,6 @@ export default function useCommonsPhotoSearch(place, enabled) {
 
   return {
     matches: data?.matches || emptyPhotos,
-    nearby: data?.nearby || emptyPhotos,
     loading: canSearch && (!data || result.loading),
     error: data?.error || null,
     refresh: result.refresh,

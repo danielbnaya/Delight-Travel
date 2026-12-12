@@ -1,7 +1,9 @@
-import { View } from 'react-native';
-import { Gradient, Icon, Txt, styles } from './Ui';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Gradient, Icon, Tag, Txt, styles } from './Ui';
 import { COLORS } from '../theme/colors';
 import { clock, weatherIcon } from '../utils/format';
+import { periods, periodHours, periodLabel, scheduleDateLabel, temperatureLabel } from '../utils/forecast';
 
 const glyphs = {
   'rainy-outline': 'rain',
@@ -10,15 +12,76 @@ const glyphs = {
   'cloud-outline': 'cloud',
 };
 
+const forecastPartly = require('../../assets/figma/schedule-partly.svg');
+const currentPartly = require('../../assets/figma/explore-weather.svg');
+const forecastColors = ['#E1EAEB', '#BECFD6', '#C8DAE0'];
+
+export function ForecastCard({ forecast, date, period, loading, onPeriod, compact }) {
+  const weather = forecast?.weather;
+  const chance = weather?.precipitation_probability_max;
+  const label = periodLabel(period);
+  const hours = periodHours(period);
+  const glyph = weatherIcon(weather?.condition);
+  const degrees = temperatureLabel(weather, !compact && period === 'all');
+  const status = loading ? 'Memuat prakiraan…' : 'Prakiraan belum tersedia';
+  const icon = glyph === 'partly-sunny-outline' && !compact
+    ? <Image source={forecastPartly} style={{ width: 12.92, height: 14 }} contentFit="contain" />
+    : compact ? <Icon name={glyph.replace('-outline', '')} size={22} color={COLORS.blue} />
+      : <Icon name={glyphs[glyph]} size={14} />;
+
+  if (compact) return <Gradient colors={forecastColors} style={[local.frame, local.compact]}>
+    <View style={[styles.row, { flex: 1 }]}>
+      {icon}
+      <View style={{ flex: 1 }}>
+        <Txt kind="subheading" size={16}>{weather ? [degrees, weather.condition].filter(Boolean).join(' · ') : status}</Txt>
+        <Txt size={12} color={COLORS.navy}>{scheduleDateLabel(date, false)}{chance != null ? ` · Peluang hujan ${chance}%` : ''}</Txt>
+      </View>
+    </View>
+    <Tag size={12}>{label}</Tag>
+  </Gradient>;
+
+  return <Gradient colors={forecastColors} style={local.frame}>
+    <View style={[styles.between, { alignItems: 'flex-start', gap: 8 }]}>
+      <View style={{ flex: 1, gap: 4 }}>
+        <View style={[styles.row, { gap: 4 }]}>
+          {icon}
+          <Txt kind="strong" size={12} color={COLORS.navy} style={{ flex: 1 }}>
+            {weather?.condition || status}{label ? ` · ${label}${hours ? ` (${hours})` : ''}` : ''}
+          </Txt>
+        </View>
+        <Txt kind="heading" size={32} style={{ lineHeight: 36 }}>{degrees}</Txt>
+      </View>
+      <View style={local.chance}>
+        <Txt kind="strong" size={12} color={COLORS.navy} style={{ textAlign: 'right' }}>{'Peluang\nHujan'}</Txt>
+        <Txt kind="mono" size={13} color={COLORS.blue}>{chance == null ? '—' : `${chance}%`}</Txt>
+      </View>
+    </View>
+    {forecast?.advisory?.message ? <Txt color={COLORS.navy}>{forecast.advisory.message}</Txt> : null}
+    <View style={{ flexDirection: 'row', gap: 6 }}>
+      {periods.map(([key, title]) => {
+        const selected = key === period;
+        return <Pressable key={key} onPress={() => onPeriod(key)} accessibilityRole="button"
+          accessibilityLabel={title} accessibilityState={{ selected }} style={[local.period, selected && local.selected]}>
+          <Txt kind="strong" size={12} color={selected ? COLORS.chip : COLORS.ink} style={{ textAlign: 'center' }}>
+            {key === 'all' ? 'Sepanjang\nHari' : title}
+          </Txt>
+        </Pressable>;
+      })}
+    </View>
+  </Gradient>;
+}
+
 export function WeatherCard({ weather, advisory, best, radius }) {
   const hourly = weather?.hourly_next_6h || [];
   const time = clock(best?.time);
-  return <Gradient colors={['#D2E1E4', '#B8CDD3', '#C9DCE0']}
-    style={[styles.panel, { borderColor: COLORS.faint, gap: 12, padding: 14 }]}>
+  const glyph = weatherIcon(weather?.condition);
+  return <Gradient colors={forecastColors} style={local.frame}>
     <View style={[styles.between, { alignItems: 'flex-start' }]}>
       <View style={{ flex: 1, gap: 4 }}>
         <View style={styles.row}>
-          <Icon name={weatherIcon(weather?.condition) === 'partly-sunny-outline' ? 'partly' : glyphs[weatherIcon(weather?.condition)]} size={14} />
+          {glyph === 'partly-sunny-outline'
+            ? <Image source={currentPartly} style={{ width: 13.94, height: 14 }} contentFit="contain" />
+            : <Icon name={glyphs[glyph]} size={14} />}
           <Txt kind="strong" size={12} style={{ flex: 1 }}>
             {weather?.condition || 'Cuaca belum tersedia'}{weather?.humidity_pct != null ? ' · Kelembapan ' + weather.humidity_pct + '%' : ''}
           </Txt>
@@ -53,3 +116,15 @@ export function WeatherCard({ weather, advisory, best, radius }) {
     </View> : null}
   </Gradient>;
 }
+
+const local = StyleSheet.create({
+  frame: { borderWidth: 1, borderColor: '#63899A66', borderTopLeftRadius: 24, borderTopRightRadius: 12,
+    borderBottomLeftRadius: 12, borderBottomRightRadius: 24, padding: 16, gap: 12 },
+  compact: { flexDirection: 'row', alignItems: 'center', padding: 12 },
+  chance: { width: 104, alignItems: 'flex-end', gap: 4, borderWidth: 1, borderColor: '#63899A66',
+    borderTopLeftRadius: 16, borderTopRightRadius: 6, borderBottomLeftRadius: 6, borderBottomRightRadius: 16,
+    paddingVertical: 8, paddingHorizontal: 12, backgroundColor: '#F5FEFFCC' },
+  period: { alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: 42, paddingHorizontal: 2,
+    borderRadius: 99, borderWidth: 1, borderColor: '#63899A66', backgroundColor: '#F5FEFFCC' },
+  selected: { backgroundColor: COLORS.ink, borderColor: COLORS.ink },
+});

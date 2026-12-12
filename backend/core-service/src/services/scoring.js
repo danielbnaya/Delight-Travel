@@ -34,7 +34,7 @@ function weatherScore(category, weather) {
   const wet = weather.is_wet || (weather.precipitation_mm || 0) > 0.2;
 
   // Peluang hujan dalam 3 jam ke depan
-  const upcomingRain = Math.max(
+  const upcomingRain = weather.precipitation_probability_max ?? Math.max(
     0,
     ...(weather.hourly_next_6h || [])
       .slice(0, 3)
@@ -48,7 +48,7 @@ function weatherScore(category, weather) {
   } else if (upcomingRain >= 60) {
     // Akan hujan: outdoor diturunkan sedang
     score = 1 - 0.45 * outdoor;
-  } else if (temp !== null && temp >= 33) {
+  } else if ((weather.temp_max_c ?? temp) >= 33) {
     // Terlalu panas: outdoor kurang nyaman
     score = 1 - 0.4 * outdoor;
   } else if (temp !== null && temp >= 20 && temp <= 30) {
@@ -123,4 +123,4 @@ function rankPlaces(places, prefs, weather, radiusM = 5000) {
   return scored.sort((a, b) => b.score - a.score);
 }
 
-module.exports = { rankPlaces, weatherScore, WEIGHTS };
+module.exports = { rankPlaces, weatherScore };

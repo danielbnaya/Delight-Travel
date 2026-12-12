@@ -53,4 +53,4 @@ function clear() {
   ring.length = 0;
 }
 
-module.exports = { record, recent, summary, clear, LOG_FILE };
+module.exports = { record, recent, summary, clear };

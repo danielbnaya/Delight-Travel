@@ -6,12 +6,17 @@ let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('  ok -', name); };
 
 delete process.env.SERVICE_AREA_ENABLED;
-delete process.env.SERVICE_AREA_BBOX;
 
 t('titik di dalam Kota Bandung diterima (Gedung Sate)', () => assert.ok(isInServiceArea(-6.9025, 107.6187)));
-t('Soreang / Ciwidey (Kab. Bandung) diterima', () => {
+t('Soreang / Alun-alun Soreang (Kab. Bandung) diterima', () => {
   assert.ok(isInServiceArea(-7.0254, 107.5199));
-  assert.ok(isInServiceArea(-7.1, 107.4));
+  assert.ok(isInServiceArea(-7.03722, 107.51667));
+});
+t('Cimahi, Lembang, Sumedang, dan Garut ditolak walau masuk kotak lama', () => {
+  assert.ok(!isInServiceArea(-6.8731527, 107.5423099));
+  assert.ok(!isInServiceArea(-6.8111033, 107.6171239));
+  assert.ok(!isInServiceArea(-6.8366919, 107.9290703));
+  assert.ok(!isInServiceArea(-7.2162774, 107.9014912));
 });
 t('Jakarta, Surabaya, Singapura ditolak', () => {
   assert.ok(!isInServiceArea(-6.2088, 106.8456));
@@ -29,10 +34,10 @@ t('SERVICE_AREA_ENABLED=false mematikan batas', () => {
   assert.ok(isInServiceArea(-6.2088, 106.8456));
   delete process.env.SERVICE_AREA_ENABLED;
 });
-t('SERVICE_AREA_BBOX bisa diganti', () => {
-  process.env.SERVICE_AREA_BBOX = '-6.3,106.7,-6.1,107.0';
-  assert.ok(isInServiceArea(-6.2088, 106.8456));
-  assert.ok(!isInServiceArea(-6.9025, 107.6187));
+t('SERVICE_AREA_BBOX lama tidak memperluas wilayah administratif', () => {
+  process.env.SERVICE_AREA_BBOX = '-7.35,107.30,-6.78,107.95';
+  assert.ok(!isInServiceArea(-6.8731527, 107.5423099));
+  assert.ok(isInServiceArea(-6.9025, 107.6187));
   delete process.env.SERVICE_AREA_BBOX;
 });
 console.log(`\n${n} tes geo lulus`);

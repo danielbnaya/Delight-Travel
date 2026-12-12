@@ -8,6 +8,7 @@ const path = require('path');
 const db = require('../db');
 const cache = require('../lib/cache');
 const { CATEGORIES, CATEGORY_LABELS } = require('../services/categorize');
+const { FORECAST_DAYS } = require('../services/weather');
 
 const router = express.Router();
 
@@ -118,7 +119,7 @@ router.get('/', (_req, res) => {
       },
       {
         name: 'Open-Meteo',
-        used_for: 'Cuaca saat ini & prakiraan 3 hari',
+        used_for: `Cuaca saat ini dan prakiraan ${FORECAST_DAYS} hari sejak hari ini (WIB)`,
         license: 'gratis untuk non-komersial',
         auth: 'tidak perlu API key',
       },
@@ -221,4 +222,3 @@ router.get('/', (_req, res) => {
 });
 
 module.exports = router;
-module.exports.SERVICE = SERVICE;

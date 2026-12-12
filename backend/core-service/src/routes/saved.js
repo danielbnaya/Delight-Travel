@@ -12,6 +12,7 @@
 
 const express = require('express');
 const db = require('../db');
+const { assertInServiceArea } = require('../lib/geo');
 const { requireAuth } = require('../middleware/auth');
 const overpass = require('../services/overpass');
 
@@ -69,23 +70,24 @@ router.post('/', requireAuth, async (req, res, next) => {
     let snapshot = null;
     try {
       const { place } = await overpass.getPlaceById(placeId);
-      snapshot = JSON.stringify({
+      snapshot = {
         name: place.name,
         category: place.category,
         lat: place.lat,
         lng: place.lng,
         image_url: place.image_url,
         address: place.address,
-      });
+      };
     } catch {
       // Overpass down — simpan tanpa snapshot, tetap bisa dilengkapi nanti
-      snapshot = req.body?.snapshot ? JSON.stringify(req.body.snapshot) : null;
+      snapshot = req.body?.snapshot || null;
     }
+    if (snapshot?.lat != null && snapshot?.lng != null) assertInServiceArea(snapshot.lat, snapshot.lng);
 
     db.prepare(
       `INSERT INTO saved_places (user_id, place_id, snapshot) VALUES (?, ?, ?)
        ON CONFLICT(user_id, place_id) DO UPDATE SET snapshot = excluded.snapshot`
-    ).run(req.user.sub, placeId, snapshot);
+    ).run(req.user.sub, placeId, snapshot ? JSON.stringify(snapshot) : null);
 
     res.status(201).json({ message: 'Destinasi disimpan', place_id: placeId });
   } catch (err) {

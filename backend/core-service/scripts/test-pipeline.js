@@ -10,14 +10,18 @@
  * Jalankan: node scripts/test-pipeline.js
  */
 
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const testDataDir = mkdtempSync(join(tmpdir(), 'dt-pipeline-'));
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'pipeline-test-secret';
 process.env.PORT = process.env.PORT || '3012';
-process.env.DATA_DIR = '/tmp/dt-pipeline-data';
-
-const fs = require('fs');
-if (fs.existsSync(process.env.DATA_DIR)) {
-  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
-}
+process.env.DATA_DIR = testDataDir;
+process.on('exit', () => {
+  require('../src/db').close();
+  rmSync(testDataDir, { recursive: true, force: true });
+});
 
 /* ========================== FIXTURE ========================== */
 
@@ -99,6 +103,14 @@ const OVERPASS_FIXTURE = {
       center: { lat: -6.8930, lon: 107.6130 },
       tags: { shop: 'mall', name: 'Pusat Belanja Dago', opening_hours: '10:00-22:00' },
     },
+    // Masuk radius 10 km dari ITB, tetapi berada di Kota Cimahi.
+    {
+      type: 'node',
+      id: 6007,
+      lat: -6.8731527,
+      lon: 107.5423099,
+      tags: { leisure: 'park', name: 'Taman di Cimahi' },
+    },
     // --- Kasus yang HARUS dibuang oleh pipeline ---
     // tanpa nama
     { type: 'node', id: 7007, lat: -6.8920, lon: 107.6108, tags: { amenity: 'cafe' } },
@@ -143,16 +155,20 @@ const NOMINATIM_SEARCH_FIXTURE = [
     lon: '107.6181',
     address: { city: 'Bandung', state: 'Jawa Barat', country: 'Indonesia', country_code: 'id' },
   },
+  {
+    display_name: 'Cimahi, Jawa Barat, Indonesia',
+    lat: '-6.8731527',
+    lon: '107.5423099',
+    address: { city: 'Cimahi', state: 'Jawa Barat', country: 'Indonesia', country_code: 'id' },
+  },
 ];
 
 /** Buat fixture cuaca. `wet=true` untuk mensimulasikan hujan. */
 function weatherFixture({ wet = false, temp = 26 } = {}) {
-  const nowHour = new Date().toISOString().slice(0, 13) + ':00';
-  const times = [];
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(Date.now() + i * 3600 * 1000);
-    times.push(d.toISOString().slice(0, 13) + ':00');
-  }
+  const nowHour = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 13) + ':00';
+  const midnight = Date.parse(nowHour.slice(0, 10) + 'T00:00:00Z');
+  const days = Array.from({ length: 16 }, (_, i) => new Date(midnight + i * 86400000).toISOString().slice(0, 10));
+  const times = days.flatMap(day => Array.from({ length: 24 }, (_, i) => `${day}T${String(i).padStart(2, '0')}:00`));
   return {
     timezone: 'Asia/Jakarta',
     current: {
@@ -167,19 +183,15 @@ function weatherFixture({ wet = false, temp = 26 } = {}) {
     hourly: {
       time: times,
       temperature_2m: times.map(() => temp),
-      precipitation_probability: times.map(() => (wet ? 85 : 10)),
-      weather_code: times.map(() => (wet ? 63 : 1)),
+      precipitation_probability: times.map((_, i) => (wet || i >= 24 && i % 24 >= 16 ? 85 : 10)),
+      weather_code: times.map((_, i) => (wet || i >= 24 && i % 24 >= 16 ? 63 : 1)),
     },
     daily: {
-      time: [
-        new Date().toISOString().slice(0, 10),
-        new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-        new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
-      ],
-      weather_code: wet ? [63, 63, 1] : [1, 2, 1],
-      temperature_2m_max: [temp + 4, temp + 3, temp + 5],
-      temperature_2m_min: [temp - 6, temp - 5, temp - 6],
-      precipitation_probability_max: wet ? [90, 80, 20] : [10, 15, 5],
+      time: days,
+      weather_code: days.map((_, i) => (wet || i > 0 ? 63 : 1)),
+      temperature_2m_max: days.map(() => temp + 4),
+      temperature_2m_min: days.map(() => temp - 6),
+      precipitation_probability_max: days.map((_, i) => (wet || i > 0 ? 85 : 10)),
     },
   };
 }
@@ -215,7 +227,10 @@ global.fetch = async (url, opts = {}) => {
   }
   if (u.includes('nominatim') && u.includes('/reverse')) return json(NOMINATIM_REVERSE_FIXTURE);
   if (u.includes('nominatim') && u.includes('/search')) return json(NOMINATIM_SEARCH_FIXTURE);
-  if (u.includes('open-meteo')) return json(weatherFixture({ wet: WET }));
+  if (u.includes('open-meteo')) {
+    assert(new URL(u).searchParams.get('forecast_days') === '16', 'Open-Meteo harus diminta 16 hari');
+    return json(weatherFixture({ wet: WET }));
+  }
 
   // request ke diri sendiri (smoke test) diteruskan ke fetch asli
   if (u.includes('127.0.0.1') || u.includes('localhost')) return realFetch(url, opts);
@@ -257,7 +272,6 @@ function assert(cond, msg) {
   const weatherSvc = require('../src/services/weather');
   const { rankPlaces, weatherScore } = require('../src/services/scoring');
   const { categorize, notabilityScore } = require('../src/services/categorize');
-  const cache = require('../src/lib/cache');
 
   console.log(C.d('--- Kategorisasi tag OSM ---'));
 
@@ -402,7 +416,7 @@ function assert(cond, msg) {
 
   await t('forward geocoding -> koordinat', async () => {
     const { results } = await nominatim.search('Bandung');
-    assert(results.length === 1, `${results.length} hasil`);
+    assert(results.length === 2, `${results.length} hasil`);
     assert(typeof results[0].lat === 'number', 'lat bukan number');
     return `${results[0].label} @ ${results[0].lat},${results[0].lng}`;
   });
@@ -413,7 +427,7 @@ function assert(cond, msg) {
     assert(weather.is_wet === false, 'is_wet harusnya false');
     assert(weather.temperature_c === 26, `suhu ${weather.temperature_c}`);
     assert(weather.hourly_next_6h.length > 0, 'prakiraan per jam kosong');
-    assert(weather.daily.length === 3, `${weather.daily.length} hari, harusnya 3`);
+    assert(weather.daily.length === 16, `${weather.daily.length} hari, harusnya 16`);
     return `${weather.temperature_c}°C ${weather.condition} ${weather.icon}`;
   });
 
@@ -574,6 +588,14 @@ function assert(cond, msg) {
     return { status: res.status, body: await res.json().catch(() => null) };
   };
 
+  await t('pendaftaran email yang sama secara bersamaan menghasilkan konflik 409', async () => {
+    const body = { email: `duplikat-${Date.now()}@test.local`, password: 'rahasia123' };
+    const responses = await Promise.all([hit('/api/auth/register', { method: 'POST', body }),
+      hit('/api/auth/register', { method: 'POST', body })]);
+    const conflict = responses.find(result => result.status === 409);
+    assert(responses.some(result => result.status === 201) && conflict?.body.error === 'email_taken', 'pendaftaran ganda tidak ditangani');
+  });
+
   await t('GET /api/places/nearby lewat HTTP', async () => {
     const r = await hit(`/api/places/nearby?lat=${ORIGIN.lat}&lng=${ORIGIN.lng}&radius=5000`);
     assert(r.status === 200, `status ${r.status}`);
@@ -653,6 +675,51 @@ function assert(cond, msg) {
     return `${r.body.location.label}, ${r.body.weather.temperature_c}°C, ${r.body.total_nearby} destinasi, ${r.body.recommendations.length} rekomendasi`;
   });
 
+  await t('tanggal ke-16 dan periode mengubah skor cuaca di dashboard dan hasil kategori', async () => {
+    const point = `lat=${ORIGIN.lat}&lng=${ORIGIN.lng}`;
+    const now = await hit(`/api/recommendations/dashboard?${point}`);
+    assert(now.body.weather.hourly_next_6h.length === 6, 'prakiraan sekarang berubah');
+    const dates = now.body.forecast_dates;
+    assert(dates.length === 16, 'kalender tidak berisi 16 hari');
+    const date = dates[15];
+    const morning = await hit(`/api/recommendations/dashboard?${point}&date=${date}&period=morning`);
+    const afternoon = await hit(`/api/recommendations?${point}&category=alam&date=${date}&period=afternoon`);
+    assert(morning.status === 200 && afternoon.status === 200, 'prakiraan periode gagal');
+    assert(morning.body.forecast.weather.precipitation_probability_max === 10, 'pagi salah');
+    assert(afternoon.body.forecast.weather.precipitation_probability_max === 85, 'sore salah');
+    const score = response => response.body.recommendations.find(place => place.id === 'w2002').score_breakdown.weather;
+    assert(score(morning) > score(afternoon), 'cuaca periode tidak memengaruhi skor destinasi');
+  });
+
+  await t('prakiraan tanggal pada detail memakai periode yang sama dan memvalidasi rentang', async () => {
+    const point = `lat=${ORIGIN.lat}&lng=${ORIGIN.lng}`;
+    const dates = weatherFixture().daily.time;
+    const selected = await hit(`/api/context/weather?${point}&date=${dates[1]}&period=afternoon`);
+    assert(selected.status === 200 && selected.body.forecast.period === 'afternoon', 'periode detail salah');
+    assert(selected.body.forecast.best_window.time.startsWith(dates[1] + 'T16:'), 'jam optimal berada di luar periode');
+    const outside = new Date(Date.parse(dates[15]) + 86400000).toISOString().slice(0, 10);
+    for (const invalid of [`date=${outside}`, 'period=morning', `date=${dates[1]}&period=bad`]) {
+      const rejected = await hit(`/api/context/weather?${point}&${invalid}`);
+      assert(rejected.status === 400 && rejected.body.error === 'invalid_forecast_selection', 'parameter prakiraan salah diterima');
+    }
+  });
+
+  await t('pencarian lokasi hanya menampilkan hasil di wilayah Bandung', async () => {
+    const r = await hit('/api/context/search?q=Bandung');
+    assert(r.status === 200, `status ${r.status}`);
+    assert(r.body.results.length === 1 && r.body.results[0].city === 'Bandung', 'hasil Cimahi masih muncul');
+  });
+
+  await t('Jelajah menolak titik awal dan destinasi di Cimahi', async () => {
+    const outside = await hit('/api/recommendations/dashboard?lat=-6.8731527&lng=107.5423099');
+    assert(outside.status === 422 && outside.body.error === 'out_of_service_area', 'titik awal Cimahi diterima');
+
+    const inside = await hit(`/api/recommendations/dashboard?lat=${ORIGIN.lat}&lng=${ORIGIN.lng}&radius=10000&limit=50`);
+    assert(inside.status === 200, `status ${inside.status}`);
+    assert(inside.body.recommendations.length > 0, 'rekomendasi kosong');
+    assert(inside.body.recommendations.every(place => place.id !== 'n6007'), 'destinasi Cimahi masih muncul');
+  });
+
   await t('simpan destinasi real lalu muncul di /saved', async () => {
     const post = await hit('/api/saved', {
       method: 'POST',
@@ -677,19 +744,78 @@ function assert(cond, msg) {
     return 'n1001 ditandai saved';
   });
 
+  await t('Tersimpan dan Rencana menolak destinasi di luar wilayah', async () => {
+    const headers = { Authorization: `Bearer ${tok}` };
+    const planned_date = weatherFixture().daily.time[1];
+    for (const path of ['/api/saved', '/api/plans']) {
+      const result = await hit(path, { method: 'POST', headers, body: { place_id: 'n6007', planned_date } });
+      assert(result.status === 422 && result.body.error === 'out_of_service_area', `${path} menerima destinasi Cimahi`);
+    }
+  });
+
+  await t('Rencana memakai snapshot Tersimpan saat detail OSM tidak tersedia', async () => {
+    const headers = { Authorization: `Bearer ${tok}` };
+    const place_id = 'n8800';
+    const snapshot = { name: 'Taman Tersimpan', category: 'alam', ...ORIGIN };
+    const bookmark = await hit('/api/saved', { method: 'POST', headers, body: { place_id, snapshot } });
+    assert(bookmark.status === 201, 'bookmark pengujian gagal');
+    const invalid = await hit('/api/plans', { method: 'POST', headers, body: { place_id, planned_date: '2026-02-30' } });
+    assert(invalid.status === 400 && invalid.body.error === 'invalid_date', 'tanggal kalender yang tidak valid diterima');
+    const created = await hit('/api/plans', {
+      method: 'POST', headers, body: { place_id, planned_date: weatherFixture().daily.time[1], planned_period: 'morning' },
+    });
+    assert(created.status === 201 && created.body.plan.place_name === snapshot.name &&
+      created.body.plan.lat === ORIGIN.lat && created.body.plan.lng === ORIGIN.lng, 'koordinat rencana tidak dipulihkan dari bookmark');
+    const outlook = await hit('/api/plans/outlook', { headers });
+    assert(outlook.body.plans.find(plan => plan.id === created.body.plan.id)?.forecast?.period === 'morning', 'prakiraan snapshot tidak tersedia');
+  });
+
+  await t('periode disimpan dan outlook diperbarui saat periode rencana diubah', async () => {
+    const headers = { Authorization: `Bearer ${tok}` };
+    const planned_date = weatherFixture().daily.time[15];
+    const create = await hit('/api/plans', {
+      method: 'POST', headers, body: { place_id: 'n1001', planned_date, planned_time: '15:15', planned_period: 'afternoon' },
+    });
+    assert(create.status === 201, `status ${create.status}`);
+    const plan = create.body.plan;
+    assert(plan.planned_period === 'afternoon' && plan.place_category === 'budaya', 'periode atau kategori tidak tersimpan');
+
+    const outlook = await hit('/api/plans/outlook', { headers });
+    const afternoon = outlook.body.plans.find(item => item.id === plan.id);
+    assert(outlook.body.meta.forecast_days === 16, 'rentang outlook bukan 16 hari');
+    assert(afternoon?.forecast?.precipitation_probability_max === 85, 'prakiraan Sore salah');
+    assert(afternoon.alert?.level === 'warn' && afternoon.alert.message.includes('15:15'), 'peringatan hujan untuk perjalanan tidak muncul');
+
+    const patch = await hit(`/api/plans/${plan.id}`, { method: 'PATCH', headers, body: { planned_period: 'morning' } });
+    assert(patch.status === 200 && patch.body.plan.planned_period === 'morning', 'periode Pagi tidak tersimpan');
+    assert(patch.body.plan.planned_time === '15:15', 'perubahan periode mengubah jam berangkat');
+    const refreshed = await hit('/api/plans/outlook', { headers });
+    const morning = refreshed.body.plans.find(item => item.id === plan.id);
+    assert(morning.forecast.precipitation_probability_max === 10 && morning.alert === null, 'outlook masih memakai data Sore');
+    const list = await hit('/api/plans', { headers });
+    assert(list.body.plans.some(item => item.id === plan.id && item.planned_period === 'morning'), 'periode tidak ada di daftar');
+
+    const cleared = await hit(`/api/plans/${plan.id}`, { method: 'PATCH', headers, body: { planned_time: null } });
+    assert(cleared.status === 200 && cleared.body.plan.planned_time === null, 'jam berangkat kosong tidak tersimpan');
+
+    const invalid = await hit(`/api/plans/${plan.id}`, { method: 'PATCH', headers, body: { planned_period: 'night' } });
+    assert(invalid.status === 400 && invalid.body.error === 'invalid_period', 'periode yang tidak dikenal diterima');
+  });
+
   await t('rencana + outlook cuaca menghasilkan peringatan', async () => {
     WET = true;
     // bersihkan cache cuaca supaya fixture hujan terbaca
     const dbx = require('../src/db');
     dbx.prepare("DELETE FROM api_cache WHERE key LIKE 'openmeteo%'").run();
 
-    const besok = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const besok = weatherFixture().daily.time[1];
     const mk = await hit('/api/plans', {
       method: 'POST',
       headers: { Authorization: `Bearer ${tok}` },
       body: { place_id: 'w2002', planned_date: besok },
     });
     assert(mk.status === 201, `status ${mk.status}`);
+    assert(mk.body.plan.planned_period === 'all', 'pemanggil lama perlu default Seharian');
 
     // simpan juga sebagai bookmark supaya kategori (alam) terdeteksi outlook
     await hit('/api/saved', {

@@ -201,4 +201,3 @@ router.get('/:id', partnerAccess('places:read'), rateLimit(), async (req, res, n
 });
 
 module.exports = router;
-module.exports.ATTRIBUTION = ATTRIBUTION;

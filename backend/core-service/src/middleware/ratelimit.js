@@ -69,4 +69,4 @@ function rateLimit(maxPerMinute = DEFAULT_MAX, { bucket, keyFor = clientKey } = 
   };
 }
 
-module.exports = { rateLimit, clientKey };
+module.exports = { rateLimit };

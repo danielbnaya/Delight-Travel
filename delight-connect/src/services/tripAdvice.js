@@ -330,4 +330,4 @@ async function getTripAdvice(q) {
   };
 }
 
-module.exports = { getTripAdvice, validateArrival, defaultArrival, toWibIso, wibClock, estimateDeparture, nearestStop };
+module.exports = { getTripAdvice, validateArrival, estimateDeparture, nearestStop };

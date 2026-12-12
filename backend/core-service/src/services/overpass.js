@@ -1,19 +1,13 @@
 /**
  * Integrasi Overpass API (OpenStreetMap) — SUMBER DATA DESTINASI.
  *
- * Kenapa Overpass dan bukan Google Places:
- *  - Gratis, tanpa API key, tanpa billing account (Google Places butuh kartu kredit)
- *  - Data POI global, di-update komunitas terus-menerus => "continuously changing"
- *  - Boleh dipakai & diredistribusi (ODbL), cukup cantumkan atribusi
- *
- * Trade-off yang harus dijelaskan saat presentasi:
- *  - Tidak ada rating/review (diganti heuristik notability dari kelengkapan tag)
- *  - Tidak ada foto (diganti foto dari Wikimedia kalau ada tag wikidata)
- *  - Lambat (2-10 detik) dan rate-limited => WAJIB di-cache
+ * Kelengkapan tag OSM dipakai untuk memperkirakan popularitas destinasi.
+ * Hasil pencarian disimpan di cache agar pembatasan permintaan Overpass
+ * tidak menghambat pemuatan berulang.
  */
 
 const { fetchJson } = require('../lib/http');
-const { haversineMeters, snapToGrid } = require('../lib/geo');
+const { haversineMeters, isInServiceArea, snapToGrid } = require('../lib/geo');
 const cache = require('../lib/cache');
 const { categorize, notabilityScore } = require('./categorize');
 
@@ -203,9 +197,8 @@ async function findNearby({ lat, lng, radiusM = 5000 }) {
 
   const places = result.data.elements
     .map((el) => toPlace(el, lat, lng))
-    .filter(Boolean)
-    // buang yang di luar radius sebenarnya (karena cache pakai grid+bucket)
-    .filter((p) => p.distance_m <= radiusM)
+    // Terapkan radius sebenarnya dan batas administratif pada data baru maupun cache.
+    .filter((p) => p && p.distance_m <= radiusM && isInServiceArea(p.lat, p.lng))
     // dedupe by name+kategori (OSM sering punya node & way untuk objek sama)
     .filter((p, i, arr) => {
       const firstIdx = arr.findIndex(
@@ -263,7 +256,5 @@ out center tags;`;
 module.exports = {
   findNearby,
   getPlaceById,
-  toPlaceId,
   parsePlaceId,
-  POI_TTL_SECONDS,
 };

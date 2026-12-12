@@ -6,14 +6,21 @@
  * Jalankan: node scripts/test-keys.js
  */
 
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+
+const testDataDir = mkdtempSync(join(tmpdir(), 'dt-keys-'));
 process.env.JWT_SECRET = 'keys-test-secret';
 process.env.PORT = '3013';
-process.env.DATA_DIR = '/tmp/dt-keys-test-' + process.pid;
+process.env.DATA_DIR = testDataDir;
 process.env.ADMIN_EMAILS = 'admin@sabeb.test';
 process.env.PARTNER_KEY_REQUIRED = 'false';
 
-const fs = require('fs');
-fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
+process.on('exit', () => {
+  require('../src/db').close();
+  rmSync(testDataDir, { recursive: true, force: true });
+});
 
 // Stub fetch keluar: balas data kosong yang valid untuk semua layanan eksternal.
 const realFetch = global.fetch;
@@ -28,7 +35,7 @@ global.fetch = async (url, opts) => {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 };
 
-const app = require('../src/index');
+require('../src/index');
 const keys = require('../src/services/partnerKeys');
 
 const BASE = `http://127.0.0.1:${process.env.PORT}/api`;
@@ -118,7 +125,6 @@ async function call(method, path, { key, token, body } = {}) {
   check('tanpa login -> 401 di /admin/keys', r.status === 401, r.status);
 
   console.log(`\n${pass} PASS, ${fail} FAIL`);
-  fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
   process.exit(fail ? 1 : 0);
 })().catch((e) => {
   console.error(e);

@@ -181,7 +181,7 @@ curl "https://sabeb.stei.fun/api/context?lat=-6.8915&lng=107.6107"
 | `advisory.level` | `ok` / `info` / `warn` — bisa langsung dipetakan ke warna UI |
 | `advisory.message` | Teks siap tampil, tidak perlu diolah |
 | `best_window_6h` | **Jam terbaik berangkat** — berguna untuk aplikasi penjadwalan |
-| `daily[].precipitation_probability_max` | Prakiraan hujan per hari, 3 hari ke depan |
+| `weather.daily[].precipitation_probability_max` | Peluang hujan maksimum per hari untuk 16 hari, termasuk hari ini (WIB) |
 
 `advisory` dan `best_window_6h` sudah berupa teks/angka siap pakai, jadi kamu tidak perlu memutuskan sendiri "hujan 45% itu perlu diperingatkan atau tidak".
 
@@ -206,7 +206,7 @@ curl https://sabeb.stei.fun/api/places/n1234567
 | Endpoint | Fungsi |
 |---|---|
 | `GET /api/places/categories` | Daftar kategori + labelnya |
-| `GET /api/context/weather?lat=&lng=` | Hanya cuaca (lebih ringan) |
+| `GET /api/context/weather?lat=&lng=` | Cuaca dan prakiraan. Tambahkan `date=YYYY-MM-DD` dan `period` (`all`, `morning`, `midday`, `afternoon`) untuk prakiraan periode tertentu. |
 | `GET /api/context/reverse?lat=&lng=` | Hanya nama wilayah |
 | `GET /api/context/search?q=Bandung` | Nama tempat → koordinat (forward geocoding) |
 | `GET /api/health` | Status layanan |

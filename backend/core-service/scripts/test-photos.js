@@ -6,16 +6,23 @@
  * Jalankan: node scripts/test-photos.js
  */
 
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const assert = require('node:assert');
+
+const testDataDir = mkdtempSync(join(tmpdir(), 'dt-photos-'));
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'photos-test-secret';
 process.env.PORT = '3014';
 process.env.PHOTO_MIN_GAP_MS = '0';
-process.env.DATA_DIR = require('path').join(require('os').tmpdir(), 'dt-photos-test-data');
+process.env.DATA_DIR = testDataDir;
 delete process.env.SERVICE_AREA_ENABLED;
 delete process.env.SERVICE_AREA_BBOX;
 
-const fs = require('fs');
-const assert = require('assert');
-if (fs.existsSync(process.env.DATA_DIR)) fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
+process.on('exit', () => {
+  require('../src/db').close();
+  rmSync(testDataDir, { recursive: true, force: true });
+});
 
 /* ---------------------------- fixture ---------------------------- */
 
@@ -125,7 +132,6 @@ async function t(name, fn) {
 
 (async () => {
   const photos = require('../src/services/photos');
-  const cache = require('../src/lib/cache');
   const db = require('../src/db');
 
   await t('tag OSM image dipakai langsung tanpa memanggil jaringan', async () => {
@@ -260,7 +266,7 @@ async function t(name, fn) {
   });
 
   // ---------------- HTTP end-to-end ----------------
-  const app = require('../src/index');
+  require('../src/index');
   await new Promise((r) => setTimeout(r, 300));
   const B = `http://127.0.0.1:${process.env.PORT}/api`;
   const hit = async (p) => {
@@ -288,10 +294,12 @@ async function t(name, fn) {
     const query = `?lat=${ITB.lat}&lng=${ITB.lng}&category=kuliner`;
     setTile([{ title: 'File:Parkiran.jpg', ...north(20) }]);
     const geoPath = '/places/n701/photo' + query;
-    process.env.PHOTO_MODE = 'strict';
+    delete process.env.PHOTO_MODE;
     const strict = await hit(geoPath + '&preview=1');
     assert.strictEqual(strict.body.photo.source, 'commons_geo');
     assert.strictEqual(strict.body.meta.preview_allowed, false);
+    process.env.PHOTO_MODE = 'strict';
+    assert.strictEqual((await hit(geoPath + '&preview=1')).body.meta.preview_allowed, false);
     process.env.PHOTO_MODE = 'geo';
     const geo = await hit(geoPath + '&preview=1');
     assert.strictEqual(geo.body.meta.cached, true);
@@ -325,7 +333,6 @@ async function t(name, fn) {
     assert.ok(keyed.length >= 1, 'bucket photo tidak tercatat');
   });
 
-  cache.stats();
   console.log(`\n${passed} tes foto lulus`);
   process.exit(0);
 })().catch((err) => {

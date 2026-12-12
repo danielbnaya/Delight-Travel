@@ -69,8 +69,4 @@ async function conditions(lat, lng) {
   });
 }
 
-function _resetToken() {
-  tokenCache = { token: null, expiresAt: 0 };
-}
-
-module.exports = { predict, conditions, _resetToken };
+module.exports = { predict, conditions };

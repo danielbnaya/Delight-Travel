@@ -1,10 +1,11 @@
 const baseUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://sabeb.stei.fun/api').replace(/\/+$/, '');
 
-export class ApiError extends Error {
-  constructor(message, status) {
+class ApiError extends Error {
+  constructor(message, status, code) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -32,7 +33,7 @@ export async function request(path, { token, method = 'GET', body, query, signal
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new ApiError(data?.message || 'Layanan sedang tidak tersedia. Coba lagi.', response.status);
+      throw new ApiError(data?.message || 'Layanan sedang tidak tersedia. Coba lagi.', response.status, data?.error);
     }
     if (!data) throw new ApiError('Layanan mengirim respons yang tidak dapat dibaca.', response.status);
     return data;

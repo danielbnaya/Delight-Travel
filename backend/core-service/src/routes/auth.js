@@ -7,6 +7,7 @@ const { defaultWeights } = require('../services/survey');
 const router = express.Router();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailTaken = { error: 'email_taken', message: 'Email sudah terdaftar' };
 
 /**
  * Peran admin diberikan ke email yang tercantum di ADMIN_EMAILS (.env),
@@ -69,18 +70,17 @@ router.post('/register', async (req, res, next) => {
       .prepare('SELECT id FROM users WHERE email = ?')
       .get(String(email).toLowerCase());
     if (exists) {
-      return res.status(409).json({
-        error: 'email_taken',
-        message: 'Email sudah terdaftar',
-      });
+      return res.status(409).json(emailTaken);
     }
 
     const hash = await bcrypt.hash(String(password), 10);
     const info = db
       .prepare(
-        'INSERT INTO users (email, password_hash, name, onboarded) VALUES (?, ?, ?, 0)'
+        `INSERT INTO users (email, password_hash, name, onboarded) VALUES (?, ?, ?, 0)
+         ON CONFLICT(email) DO NOTHING`
       )
       .run(String(email).toLowerCase(), hash, name ? String(name).trim() : null);
+    if (!info.changes) return res.status(409).json(emailTaken);
 
     const row = syncRole(db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid));
 

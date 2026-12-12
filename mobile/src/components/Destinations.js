@@ -16,13 +16,13 @@ const photoShades = {
   thumbnail: ['transparent', 'transparent', '#101C25D9'],
 };
 
-export function Photo({ source, sources = source ? [source] : [], style, children, shade = true, onUnavailable, onSourceLoad, placeholder, cachePolicy = 'memory-disk' }) {
+export function Photo({ source, sources = source ? [source] : [], style, children, shade = true, onUnavailable, onSourceLoad, placeholder }) {
   const [failed, setFailed] = useState(() => new Set());
   const current = sources.find(candidate => !failed.has(candidate.uri || candidate));
   const key = current?.uri || current;
 
   return <View style={[local.photo, style]}>
-    {current ? <Image key={key} source={current} contentFit="cover" style={StyleSheet.absoluteFill} cachePolicy={cachePolicy}
+    {current ? <Image key={key} source={current} contentFit="cover" style={StyleSheet.absoluteFill} cachePolicy="memory-disk"
       onLoad={onSourceLoad ? () => onSourceLoad(key) : undefined}
       onError={() => {
         setFailed(previous => new Set(previous).add(key));
@@ -101,7 +101,6 @@ export function PlaceCard({ place, featured, topPick, savedList, alternateCorner
         accessibilityHint={openHint} accessibilityState={savedList ? undefined : { expanded: true }}>
         <Photo sources={sources} placeholder={placeholder} shade={savedList ? true : 'hero'}
           onUnavailable={onPreviewUnavailable}
-          cachePolicy={matchedPhoto?.google ? 'none' : 'memory-disk'}
           style={savedList ? local.savedHero : local.featuredPhoto}>
           <View style={[styles.row, { paddingRight: 40 }]}>
             <Tag kind="mono" size={12} style={local.score}>{score}</Tag>{topPick ? <Tag soft size={12}>Pilihan Utama</Tag> : null}

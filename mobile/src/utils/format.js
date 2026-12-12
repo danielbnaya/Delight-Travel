@@ -6,7 +6,7 @@ export const categories = {
   belanja: ['Belanja', 'Belanja & Kriya', 'bag-handle-outline'],
 };
 
-export const types = {
+const types = {
   budaya: 'Penjelajah Budaya',
   alam: 'Pencinta Alam',
   kuliner: 'Petualang Rasa',
@@ -25,12 +25,6 @@ export function distance(meters) {
 export function dateKey(value = new Date()) {
   return [value.getFullYear(), value.getMonth() + 1, value.getDate()]
     .map(part => String(part).padStart(2, '0')).join('-');
-}
-
-export function daysFromToday(days) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return dateKey(date);
 }
 
 export const localDate = value => new Date(value + 'T12:00:00');

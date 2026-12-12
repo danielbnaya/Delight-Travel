@@ -8,6 +8,7 @@ const TravelContext = createContext(null);
 export function TravelProvider({ children }) {
   const { useApi } = useAuth();
   const [coordinates, setCoordinates] = useState(null);
+  const [locationName, setLocationName] = useState(null);
   const [locationBusy, setLocationBusy] = useState(true);
   const [locationError, setLocationError] = useState(null);
   const locationRequest = useRef(0);
@@ -26,6 +27,7 @@ export function TravelProvider({ children }) {
       const { coords } = cached || await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       if (requestId === locationRequest.current) {
         setCoordinates({ lat: coords.latitude, lng: coords.longitude });
+        setLocationName(null);
         return true;
       }
     } catch (error) {
@@ -44,6 +46,7 @@ export function TravelProvider({ children }) {
   const chooseCity = (city) => {
     locationRequest.current += 1;
     setCoordinates({ lat: city.lat, lng: city.lng });
+    setLocationName(city.label || city.display_name || city.city || null);
     setLocationError(null);
     setLocationBusy(false);
   };
@@ -74,7 +77,7 @@ export function TravelProvider({ children }) {
   const refreshPlans = () => setPlanRevision(value => value + 1);
 
   return <TravelContext.Provider value={{
-    coordinates, locationBusy, locationError, locate, chooseCity,
+    coordinates, locationName, locationBusy, locationError, locate, chooseCity,
     saved, toggleSaved, isSaved, planRevision, refreshPlans,
   }}>{children}</TravelContext.Provider>;
 }

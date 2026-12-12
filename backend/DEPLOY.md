@@ -1,6 +1,6 @@
 # Deploy v2 ke STB + upload ke GitHub
 
-Urutan ini dirancang supaya v1 yang sedang jalan tidak mati sebelum v2 terbukti sehat.
+Catatan ini mencakup migrasi awal dari v1 ke v2. Untuk memperbarui STB dari repo saat ini, ikuti bagian [Backend di STB](../README.md#backend-di-stb).
 
 ---
 
@@ -50,7 +50,6 @@ core-service/Dockerfile
 docker-compose.yml
 nginx.conf
 .env.example
-README.md
 INTEGRASI.md                            (baru)
 DEPLOY.md                               (baru)
 ```
@@ -303,7 +302,7 @@ eas build --platform android --profile preview
 | Kelas | K01 |
 | Tema | Tourism & Culture Exchange |
 | Base URL | `https://sabeb.stei.fun/api` |
-| Dokumentasi | link repo GitHub (README.md + INTEGRASI.md) |
+| Dokumentasi | [README utama](../README.md) dan [panduan integrasi](INTEGRASI.md) |
 | Auth | Bearer JWT — **endpoint publik tidak perlu auth** |
 | Status | Online |
 | Catatan | Terima lat/lng apapun, balas destinasi real-time dari OpenStreetMap + cuaca. Rate limit 60 req/menit. |

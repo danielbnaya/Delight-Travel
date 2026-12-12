@@ -1,5 +1,7 @@
 /** Utilitas geospasial. */
 
+const { features: bandungBoundaries } = require('../data/bandung-boundaries.json');
+
 const EARTH_RADIUS_M = 6371000;
 
 /** Jarak haversine dalam meter antara dua koordinat. */
@@ -42,30 +44,44 @@ function assertCoords(lat, lng) {
   return { lat: la, lng: ln };
 }
 
-/**
- * Area layanan: Kota Bandung + Kabupaten Bandung (perkiraan kotak batas, bukan poligon
- * administratif, jadi sebagian tepi wilayah tetangga seperti Cimahi ikut masuk).
- * Bisa diubah lewat env SERVICE_AREA_BBOX="minLat,minLng,maxLat,maxLng", atau dimatikan
- * dengan SERVICE_AREA_ENABLED=false.
- */
-const DEFAULT_BBOX = [-7.35, 107.3, -6.78, 107.95];
+/** Posisi titik terhadap cincin GeoJSON tertutup. */
+function ringPosition(lat, lng, ring) {
+  let inside = false;
+  for (let i = 1; i < ring.length; i++) {
+    const [fromLng, fromLat] = ring[i - 1];
+    const [toLng, toLat] = ring[i];
+    if (lat < Math.min(fromLat, toLat) || lat > Math.max(fromLat, toLat)) continue;
 
-function serviceArea() {
-  const enabled = String(process.env.SERVICE_AREA_ENABLED ?? 'true').toLowerCase() !== 'false';
-  let bbox = DEFAULT_BBOX;
-  const raw = process.env.SERVICE_AREA_BBOX;
-  if (raw) {
-    const parts = raw.split(',').map(Number);
-    if (parts.length === 4 && parts.every(Number.isFinite)) bbox = parts;
+    if (fromLat === toLat) {
+      if (lng >= Math.min(fromLng, toLng) && lng <= Math.max(fromLng, toLng)) return 'boundary';
+      continue;
+    }
+
+    const edgeLng = fromLng + (lat - fromLat) * (toLng - fromLng) / (toLat - fromLat);
+    if (Math.abs(lng - edgeLng) < 1e-10) return 'boundary';
+    if (lng < edgeLng && (fromLat > lat) !== (toLat > lat)) inside = !inside;
   }
-  return { enabled, bbox, name: 'Kota dan Kabupaten Bandung' };
+  return inside ? 'inside' : 'outside';
 }
 
+function containsPoint(lat, lng, { bbox, geometry }) {
+  const [minLng, minLat, maxLng, maxLat] = bbox;
+  if (lng < minLng || lng > maxLng || lat < minLat || lat > maxLat) return false;
+
+  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+  return polygons.some(([outer, ...holes]) => {
+    const position = ringPosition(lat, lng, outer);
+    return position === 'boundary' || (
+      position === 'inside' && holes.every(hole => ringPosition(lat, lng, hole) !== 'inside')
+    );
+  });
+}
+
+/** Area layanan mengikuti batas administratif Kota Bandung dan Kabupaten Bandung. */
 function isInServiceArea(lat, lng) {
-  const { enabled, bbox } = serviceArea();
-  if (!enabled) return true;
-  const [minLat, minLng, maxLat, maxLng] = bbox;
-  return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
+  if (String(process.env.SERVICE_AREA_ENABLED).toLowerCase() === 'false') return true;
+  return Number.isFinite(lat) && Number.isFinite(lng) &&
+    bandungBoundaries.some(boundary => containsPoint(lat, lng, boundary));
 }
 
 /** Validasi koordinat + pastikan berada di area layanan (HTTP 422 kalau di luar). */
@@ -80,4 +96,4 @@ function assertInServiceArea(lat, lng) {
   return c;
 }
 
-module.exports = { haversineMeters, snapToGrid, assertCoords, assertInServiceArea, isInServiceArea, serviceArea, EARTH_RADIUS_M };
+module.exports = { haversineMeters, snapToGrid, assertCoords, assertInServiceArea, isInServiceArea };

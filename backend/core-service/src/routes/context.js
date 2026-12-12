@@ -71,6 +71,23 @@ function advisory(weather) {
   return { level: 'ok', message: 'Cuaca mendukung untuk jalan-jalan.' };
 }
 
+function forecastContext(result, selection) {
+  if (!selection) return null;
+  const { weather, bestTimeCandidates } = weatherSvc.visitForecast(result, selection);
+  const chance = weather?.precipitation_probability_max;
+  const summary = chance == null ? null : chance >= 60
+    ? `Peluang hujan hingga ${chance}% pada periode ini. Pertimbangkan destinasi indoor.`
+    : chance <= 20
+      ? `Peluang hujan rendah, hingga ${chance}% pada periode ini. Cuaca mendukung kegiatan luar ruangan.`
+      : `Peluang hujan hingga ${chance}% pada periode ini.`;
+  return {
+    ...selection,
+    weather,
+    best_window: bestWindow(bestTimeCandidates),
+    advisory: summary ? { level: chance >= 60 ? 'warn' : 'info', message: summary } : null,
+  };
+}
+
 /**
  * GET /api/context?lat=&lng=
  * Nama wilayah + cuaca + saran. Satu panggilan untuk header dashboard.
@@ -144,11 +161,15 @@ router.get('/search', partnerAccess('context:read'), rateLimit(), async (req, re
 router.get('/weather', partnerAccess('context:read'), rateLimit(), async (req, res, next) => {
   try {
     const { lat, lng } = assertInServiceArea(req.query.lat, req.query.lng);
-    const { weather, cached } = await weatherSvc.getWeather(lat, lng);
+    const selection = weatherSvc.parseForecastSelection(req.query);
+    const result = await weatherSvc.getWeather(lat, lng);
+    const { weather, cached } = result;
+    const forecast = forecastContext(result, selection);
     res.json({
       coordinates: { lat, lng },
       weather,
       advisory: advisory(weather),
+      ...(forecast && { forecast }),
       meta: { cached, source: 'open-meteo' },
     });
   } catch (err) {
@@ -159,3 +180,4 @@ router.get('/weather', partnerAccess('context:read'), rateLimit(), async (req, r
 module.exports = router;
 module.exports.advisory = advisory;
 module.exports.bestWindow = bestWindow;
+module.exports.forecastContext = forecastContext;

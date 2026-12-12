@@ -92,4 +92,4 @@ function requireRole(role) {
   };
 }
 
-module.exports = { partnerAccess, requireRole, keyRequired };
+module.exports = { partnerAccess, requireRole };

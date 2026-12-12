@@ -28,18 +28,13 @@ export default function PlaceGallery({ photos, loading, error, retry }) {
     {!first && loading ? <Notice loading /> : null}
     {!first && !loading && error ? <Notice message={error} retry={retry} /> : null}
     {!first && !loading && !error ? <Txt size={12} color={COLORS.muted}>Foto tambahan destinasi ini belum tersedia.</Txt> : null}
-    {visible.filter(photo => !photo.google).map(photo => <PhotoCredit key={photoKey(photo)} photo={photo} />)}
+    {visible.map(photo => <PhotoCredit key={photoKey(photo)} photo={photo} />)}
   </View>;
 }
 
 function GalleryItem({ photo, height, flex, onUnavailable }) {
-  const image = <Photo source={photo.source} onUnavailable={onUnavailable} cachePolicy={photo.google ? 'none' : 'memory-disk'}
-    style={{ flex: photo.google ? undefined : flex, height, borderRadius: 14, padding: 8, justifyContent: 'flex-end', borderWidth: 1, borderColor: COLORS.border }}>
+  return <Photo source={photo.source} onUnavailable={onUnavailable}
+    style={{ flex, height, borderRadius: 14, padding: 8, justifyContent: 'flex-end', borderWidth: 1, borderColor: COLORS.border }}>
     <Txt size={11} color={COLORS.background} numberOfLines={2}>{photo.label}</Txt>
   </Photo>;
-  if (!photo.google) return image;
-  return <View style={{ flex }}>
-    {image}
-    <PhotoCredit photo={photo} />
-  </View>;
 }

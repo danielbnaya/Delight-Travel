@@ -50,7 +50,7 @@ export default function DepartureEstimate({ date, origin, destination, attempt, 
   const canApply = Boolean(!loading && departure?.date === date && new Date(latest.departure).getTime() > Date.now());
   const distance = hasRoute ? stopDistance(metersBetween(origin, destination)) : null;
   const validation = !hasRoute ? 'Tentukan lokasi asal dan destinasi untuk menghitung estimasi.'
-    : !arrival ? 'Target tiba harus di masa depan dan maksimal 7 hari ke depan.'
+    : !arrival ? 'OnTime menerima target tiba yang akan datang hingga 7 hari ke depan. Jam berangkat bisa diatur manual.'
       : null;
   const status = validation || current?.message ||
     (result && !departure ? 'Tidak ada jam berangkat yang memenuhi target tiba.' : null) ||
@@ -60,7 +60,7 @@ export default function DepartureEstimate({ date, origin, destination, attempt, 
     <View style={styles.between}>
       <View style={local.heading}>
         <Icon name="estimateDeparture" />
-        <Txt kind="subheading" color={COLORS.chip} size={16}>Estimasi Berangkat</Txt>
+        <Txt kind="subheading" color={COLORS.chip} size={16}>Estimasi Berangkat · OnTime</Txt>
       </View>
       {distance ? <View style={local.distance}>
         <Txt kind="mono" size={12} color={COLORS.chip} accessibilityLabel={'Jarak garis lurus ' + distance}>{distance}</Txt>
@@ -80,7 +80,10 @@ export default function DepartureEstimate({ date, origin, destination, attempt, 
 
     <Pressable onPress={onPickTarget} style={[styles.between, local.target]} accessibilityRole="button"
       accessibilityLabel={'Target Jam Tiba ' + clockField(targetTime)}>
-      <Txt kind="strong" size={12} color={COLORS.chip}>Target Jam Tiba</Txt>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt kind="strong" size={12} color={COLORS.chip}>Target Jam Tiba di Lokasi</Txt>
+        <Txt size={12} color={COLORS.faint}>Jangkauan OnTime hingga 7 hari</Txt>
+      </View>
       <View style={styles.row}>
         <Txt kind="mono" size={12} color={COLORS.chip}>{clockField(targetTime)}</Txt>
         <Icon name="targetTime" size={12.59} />
@@ -121,7 +124,7 @@ const local = StyleSheet.create({
   vehicle: { flex: 1, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center',
     paddingVertical: 5, backgroundColor: '#101C2580', borderWidth: 1, borderColor: '#A3BBC44D', borderRadius: 24 },
   active: { backgroundColor: COLORS.chip, borderColor: COLORS.chip },
-  target: { minHeight: 36, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1,
+  target: { minHeight: 48, gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1,
     borderColor: '#A3BBC44D', backgroundColor: '#101C2580' },
   metric: { padding: 8, gap: 2, borderRadius: 16, borderWidth: 1, borderColor: '#A3BBC433', backgroundColor: '#101C2573' },
   half: { flex: 1, minHeight: 68 },

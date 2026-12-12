@@ -12,7 +12,7 @@
  */
 
 const { fetchJson } = require('../lib/http');
-const { snapToGrid } = require('../lib/geo');
+const { isInServiceArea, snapToGrid } = require('../lib/geo');
 const cache = require('../lib/cache');
 
 const BASE = process.env.NOMINATIM_BASE || 'https://nominatim.openstreetmap.org';
@@ -20,10 +20,14 @@ const GEO_TTL_SECONDS = Number(process.env.GEO_CACHE_TTL || 30 * 24 * 3600);
 
 // Antrian sederhana untuk menegakkan batas 1 req/detik.
 let lastCallAt = 0;
-async function throttle() {
-  const wait = 1100 - (Date.now() - lastCallAt);
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  lastCallAt = Date.now();
+let nextCall = Promise.resolve();
+function throttle() {
+  nextCall = nextCall.then(async () => {
+    const wait = 1100 - (Date.now() - lastCallAt);
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+    lastCallAt = Date.now();
+  });
+  return nextCall;
 }
 
 /** Ringkas respons Nominatim jadi bentuk yang dipakai aplikasi. */
@@ -50,7 +54,8 @@ function toLocation(raw) {
 /** lat/lng -> nama wilayah. */
 async function reverse(lat, lng) {
   // Snap ke ~110 m: cukup presisi untuk nama kelurahan, tapi cache tetap efektif.
-  const g = snapToGrid(lat, lng, 3);
+  const snapped = snapToGrid(lat, lng, 3);
+  const g = isInServiceArea(snapped.lat, snapped.lng) ? snapped : { lat, lng };
   const key = `nominatim:rev:${g.lat},${g.lng}`;
 
   const result = await cache.wrap(key, GEO_TTL_SECONDS, async () => {

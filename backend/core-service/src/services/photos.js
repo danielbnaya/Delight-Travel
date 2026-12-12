@@ -384,7 +384,7 @@ const SOURCES = [
 
 /** Izin pratinjau Jelajah untuk foto yang hanya dicocokkan dari koordinat. */
 function allowPhotoPreview(photo) {
-  const mode = (process.env.PHOTO_MODE || 'nearby').trim().toLowerCase();
+  const mode = (process.env.PHOTO_MODE || 'strict').trim().toLowerCase();
   if (!photo?.url || !hasCredits(photo)) return false;
   if (photo.source === 'commons_geo') return mode === 'geo' || mode === 'nearby';
   return photo.source === 'commons_nearby' && mode === 'nearby';

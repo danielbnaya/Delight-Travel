@@ -209,7 +209,7 @@ async function searchPhotos({ id, name, lat, lng, altName }) {
         gsrsearch: nameWords.map(word => 'intitle:' + word).join(' ') + ' ' + nearPlace,
       });
       const matches = named.filter(matching).slice(0, 3);
-      if (matches.length) return { matches, nearby: [] };
+      if (matches.length) return { matches };
     } catch (error) {
       if (error.kind === 'network' || error.kind === 'limited' || error.status === 403) throw error;
     }
@@ -220,7 +220,6 @@ async function searchPhotos({ id, name, lat, lng, altName }) {
   const matches = nearby.filter(matching).slice(0, 3);
   return {
     matches,
-    nearby: matches.length ? [] : nearby.slice(0, 3),
     incomplete: altName === undefined && !tags && !matches.length,
   };
 }

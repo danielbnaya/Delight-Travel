@@ -8,6 +8,7 @@
 
 const express = require('express');
 const db = require('../db');
+const { assertInServiceArea } = require('../lib/geo');
 const { requireAuth } = require('../middleware/auth');
 const overpass = require('../services/overpass');
 const weatherSvc = require('../services/weather');
@@ -17,6 +18,22 @@ const router = express.Router();
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const periodError = { error: 'invalid_period', message: 'Pilih periode kunjungan yang valid.' };
+
+function isVisitDate(value) {
+  if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function savedSnapshot(userId, placeId) {
+  const saved = db.prepare('SELECT snapshot FROM saved_places WHERE user_id = ? AND place_id = ?').get(userId, placeId);
+  try {
+    return JSON.parse(saved?.snapshot || 'null');
+  } catch {
+    return null;
+  }
+}
 
 /** GET /api/plans?status=planned — daftar rencana, terdekat dulu. */
 router.get('/', requireAuth, (req, res, next) => {
@@ -42,11 +59,11 @@ router.get('/', requireAuth, (req, res, next) => {
 
 /**
  * POST /api/plans
- * Body: { place_id, planned_date: "2026-12-05", planned_time?: "09:30", note? }
+ * Body: { place_id, planned_date, planned_time?, planned_period?, note? }
  */
 router.post('/', requireAuth, async (req, res, next) => {
   try {
-    const { place_id, planned_date, planned_time, note } = req.body || {};
+    const { place_id, planned_date, planned_time, planned_period = 'all', note } = req.body || {};
 
     if (!overpass.parsePlaceId(String(place_id || ''))) {
       return res.status(400).json({
@@ -54,7 +71,7 @@ router.post('/', requireAuth, async (req, res, next) => {
         message: 'place_id wajib, format n<id>/w<id>/r<id>',
       });
     }
-    if (!planned_date || !DATE_RE.test(String(planned_date))) {
+    if (!isVisitDate(planned_date)) {
       return res.status(400).json({
         error: 'invalid_date',
         message: 'planned_date wajib, format YYYY-MM-DD',
@@ -66,33 +83,33 @@ router.post('/', requireAuth, async (req, res, next) => {
         message: 'planned_time format HH:MM (24 jam)',
       });
     }
+    if (!weatherSvc.isForecastPeriod(planned_period)) return res.status(400).json(periodError);
 
-    let name = null;
-    let lat = null;
-    let lng = null;
+    let place;
     try {
-      const { place } = await overpass.getPlaceById(String(place_id));
-      name = place.name;
-      lat = place.lat;
-      lng = place.lng;
+      ({ place } = await overpass.getPlaceById(String(place_id)));
     } catch {
-      /* Overpass down — rencana tetap dibuat, detail bisa diisi nanti */
+      place = savedSnapshot(req.user.sub, String(place_id));
     }
+    const { name = null, category = null, lat = null, lng = null } = place || {};
+    if (lat != null && lng != null) assertInServiceArea(lat, lng);
 
     const info = db
       .prepare(
         `INSERT INTO visit_plans
-           (user_id, place_id, place_name, lat, lng, planned_date, planned_time, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+           (user_id, place_id, place_name, place_category, lat, lng, planned_date, planned_time, planned_period, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.sub,
         String(place_id),
         name,
+        category,
         lat,
         lng,
         String(planned_date),
         planned_time ? String(planned_time) : null,
+        planned_period,
         note ? String(note).slice(0, 500) : null
       );
 
@@ -103,7 +120,7 @@ router.post('/', requireAuth, async (req, res, next) => {
   }
 });
 
-/** PATCH /api/plans/:id — ubah tanggal/jam/status/catatan. */
+/** PATCH /api/plans/:id — ubah tanggal, jam, periode, status, atau catatan. */
 router.patch('/:id', requireAuth, (req, res, next) => {
   try {
     const row = db
@@ -115,9 +132,9 @@ router.patch('/:id', requireAuth, (req, res, next) => {
         .json({ error: 'plan_not_found', message: 'Rencana tidak ditemukan' });
     }
 
-    const { planned_date, planned_time, status, note } = req.body || {};
+    const { planned_date, planned_time, planned_period, status, note } = req.body || {};
 
-    if (planned_date && !DATE_RE.test(String(planned_date))) {
+    if (planned_date !== undefined && !isVisitDate(planned_date)) {
       return res
         .status(400)
         .json({ error: 'invalid_date', message: 'planned_date format YYYY-MM-DD' });
@@ -126,6 +143,9 @@ router.patch('/:id', requireAuth, (req, res, next) => {
       return res
         .status(400)
         .json({ error: 'invalid_time', message: 'planned_time format HH:MM' });
+    }
+    if (planned_period !== undefined && !weatherSvc.isForecastPeriod(planned_period)) {
+      return res.status(400).json(periodError);
     }
     const allowedStatus = ['planned', 'done', 'cancelled'];
     if (status && !allowedStatus.includes(String(status))) {
@@ -138,13 +158,15 @@ router.patch('/:id', requireAuth, (req, res, next) => {
     db.prepare(
       `UPDATE visit_plans SET
          planned_date = COALESCE(?, planned_date),
-         planned_time = COALESCE(?, planned_time),
+         planned_time = ?,
+         planned_period = COALESCE(?, planned_period),
          status       = COALESCE(?, status),
          note         = COALESCE(?, note)
        WHERE id = ? AND user_id = ?`
     ).run(
       planned_date ? String(planned_date) : null,
-      planned_time ? String(planned_time) : null,
+      planned_time === null ? null : planned_time ? String(planned_time) : row.planned_time,
+      planned_period ?? null,
       status ? String(status) : null,
       note !== undefined ? String(note).slice(0, 500) : null,
       req.params.id,
@@ -177,13 +199,13 @@ router.delete('/:id', requireAuth, (req, res, next) => {
 
 /**
  * GET /api/plans/outlook
- * Cek prakiraan cuaca untuk setiap rencana yang akan datang (maks 3 hari ke depan,
- * batas prakiraan Open-Meteo yang kita ambil). Menghasilkan peringatan kalau
- * destinasi outdoor berpotensi kehujanan.
+ * Cek prakiraan sesuai tanggal dan periode kunjungan dalam rentang Open-Meteo.
  */
 router.get('/outlook', requireAuth, async (req, res, next) => {
   try {
-    const today = new Date().toISOString().slice(0, 10);
+    const now = Date.now();
+    const today = weatherSvc.forecastDate(0, now);
+    const lastDate = weatherSvc.forecastDate(weatherSvc.FORECAST_DAYS - 1, now);
     const rows = db
       .prepare(
         `SELECT * FROM visit_plans
@@ -196,37 +218,13 @@ router.get('/outlook', requireAuth, async (req, res, next) => {
     for (const plan of rows) {
       const entry = { ...plan, forecast: null, alert: null };
 
-      if (plan.lat != null && plan.lng != null) {
+      if (plan.planned_date <= lastDate && plan.lat != null && plan.lng != null) {
         try {
-          const { weather } = await weatherSvc.getWeather(plan.lat, plan.lng);
-          const day = (weather.daily || []).find((d) => d.date === plan.planned_date);
-          if (day) {
-            entry.forecast = day;
-            const rain = day.precipitation_probability_max ?? 0;
-
-            // Kategori diambil dari snapshot bookmark kalau ada
-            const saved = db
-              .prepare('SELECT snapshot FROM saved_places WHERE user_id = ? AND place_id = ?')
-              .get(req.user.sub, plan.place_id);
-            let category = null;
-            try {
-              category = saved?.snapshot ? JSON.parse(saved.snapshot).category : null;
-            } catch {
-              /* ignore */
-            }
-            const outdoor = category ? outdoorFactor(category) : 0.5;
-
-            if (rain >= 70 && outdoor > 0) {
-              entry.alert = {
-                level: 'warn',
-                message: `Peluang hujan ${rain}% pada ${plan.planned_date}. Pertimbangkan ganti tanggal atau pilih destinasi indoor.`,
-              };
-            } else if (rain >= 40 && outdoor > 0) {
-              entry.alert = {
-                level: 'info',
-                message: `Peluang hujan ${rain}% pada ${plan.planned_date}. Bawa jas hujan.`,
-              };
-            }
+          const result = await weatherSvc.getWeather(plan.lat, plan.lng);
+          const { weather } = weatherSvc.visitForecast(result, { date: plan.planned_date, period: plan.planned_period });
+          if (weather) {
+            entry.forecast = { ...weather, date: plan.planned_date, period: plan.planned_period };
+            entry.alert = rainAlert(plan, weather.precipitation_probability_max);
           }
         } catch {
           /* cuaca tidak tersedia untuk rencana ini */
@@ -239,7 +237,8 @@ router.get('/outlook', requireAuth, async (req, res, next) => {
       total: results.length,
       plans: results,
       meta: {
-        note: 'Prakiraan hanya tersedia untuk 3 hari ke depan',
+        forecast_days: weatherSvc.FORECAST_DAYS,
+        note: 'Rentang prakiraan dihitung mulai hari ini (WIB).',
         attribution: 'Cuaca © Open-Meteo',
       },
     });
@@ -247,5 +246,19 @@ router.get('/outlook', requireAuth, async (req, res, next) => {
     next(err);
   }
 });
+
+function rainAlert(plan, chance) {
+  if (chance == null || chance < 40) return null;
+  const category = plan.place_category || savedSnapshot(plan.user_id, plan.place_id)?.category;
+
+  const outdoor = category ? outdoorFactor(category) > 0 : true;
+  if (chance < 60 && !outdoor) return null;
+  const timing = plan.planned_time ? ` saat berangkat pukul ${plan.planned_time} WIB` : ' saat berangkat';
+  const advice = chance >= 70 && outdoor ? 'Pertimbangkan geser jadwal atau pilih kegiatan indoor.' : `Siapkan payung${timing}.`;
+  return {
+    level: chance >= 60 ? 'warn' : 'info',
+    message: `Peluang hujan hingga ${chance}% pada periode kunjungan. ${advice}`,
+  };
+}
 
 module.exports = router;

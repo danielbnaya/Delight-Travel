@@ -2,27 +2,30 @@ import { useState } from 'react';
 import { Keyboard, Modal, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Input, Notice, Txt, styles } from './Ui';
+import { useAuth } from '../context/AuthContext';
 import { useTravel } from '../context/TravelContext';
-import { request } from '../services/ApiService';
 
-export default function LocationPicker({ onClose }) {
+export default function LocationPicker({ onClose, onSelect = onClose }) {
   const { locate, chooseCity, locationBusy, locationError } = useTravel();
+  const { useApi } = useAuth();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState(null);
-  const [error, setError] = useState(null);
+  const [response, setResponse] = useState(null);
   const [searching, setSearching] = useState(false);
+  const term = query.trim();
+  const current = response?.term === term ? response : null;
 
   async function search() {
     if (searching) return;
-    if (query.trim().length < 3) return setError('Masukkan minimal 3 huruf nama kota.');
+    if (term.length < 3) return setResponse({ term, error: 'Masukkan minimal 3 huruf nama lokasi.' });
     Keyboard.dismiss();
     setSearching(true);
-    setError(null);
+    setResponse(null);
     try {
-      const data = await request('/context/search', { query: { q: query.trim() } });
-      setResults(data.results.filter(city => Number.isFinite(city.lat) && Number.isFinite(city.lng)));
+      const data = await useApi('/context/search', { query: { q: term } });
+      const results = (data.results || []).filter(city => Number.isFinite(city.lat) && Number.isFinite(city.lng));
+      setResponse({ term, results });
     } catch (error) {
-      setError(error.message);
+      setResponse({ term, error: error.message });
     } finally {
       setSearching(false);
     }
@@ -34,12 +37,12 @@ export default function LocationPicker({ onClose }) {
         <Txt kind="heading" size={28}>Pilih Lokasi</Txt>
         {locationError ? <Txt>{locationError}</Txt> : null}
         <Button title="Gunakan lokasi saat ini" icon="find" variant="secondary" busy={locationBusy}
-          onPress={async () => { if (await locate()) onClose(); }} />
-        <Input label="Cari nama kota" placeholder="Contoh: Bandung" value={query} onChangeText={setQuery} onSubmitEditing={search} returnKeyType="search" />
-        <Button title="Cari Kota" busy={searching} onPress={search} />
-        <Notice message={error || (results?.length === 0 ? 'Kota tidak ditemukan.' : null)} />
-        {results?.map((city, index) => <Button key={city.lat + ':' + city.lng + ':' + index} variant="secondary"
-          title={city.display_name || city.label || city.city} onPress={() => { chooseCity(city); onClose(); }} />)}
+          onPress={async () => { if (await locate()) onSelect(); }} />
+        <Input label="Cari lokasi" placeholder="Contoh: Bandung atau Soreang" value={query} onChangeText={setQuery} onSubmitEditing={search} returnKeyType="search" />
+        <Button title="Cari Lokasi" busy={searching} onPress={search} />
+        <Notice message={current?.error || (current?.results?.length === 0 ? 'Lokasi tidak ditemukan di Kota Bandung atau Kabupaten Bandung.' : null)} />
+        {current?.results?.map((city, index) => <Button key={city.lat + ':' + city.lng + ':' + index} variant="secondary"
+          title={city.display_name || city.label || city.city} onPress={() => { chooseCity(city); onSelect(); }} />)}
         <View style={{ marginTop: 8 }}><Button title="Kembali" variant="secondary" onPress={onClose} /></View>
       </ScrollView>
     </SafeAreaView>

@@ -52,7 +52,7 @@ export default function ProfileScreen({ navigation }) {
       <View style={[styles.panel, { padding: 16, gap: 12 }]}>
         <View style={{ gap: 4 }}>
           <Txt kind="strong" size={16}>Minat Kategori Wisata</Txt>
-          <Txt size={12} color={COLORS.navy}>Pilih tingkat ketertarikanmu. Kategori teratas membentuk tipe travelermu.</Txt>
+          <Txt size={12} color={COLORS.navy}>Minat yang lebih tinggi membantu destinasi dari kategori itu naik di rekomendasi.</Txt>
         </View>
         {Object.entries(categories).map(([key, [, label]]) => <View key={key} style={{ gap: 4 }}>
           <Txt kind="strong">{label}</Txt>
@@ -80,7 +80,10 @@ export default function ProfileScreen({ navigation }) {
         ])} />
       </View>
       <Attribution />
-      {picker ? <LocationPicker onClose={() => { setPicker(false); navigation.navigate('Jelajah'); }} /> : null}
+      {picker ? <LocationPicker onClose={() => setPicker(false)} onSelect={() => {
+        setPicker(false);
+        navigation.navigate('Jelajah');
+      }} /> : null}
     </Sheet>
   </ScrollView>;
 }

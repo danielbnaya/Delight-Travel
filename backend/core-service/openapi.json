@@ -1367,7 +1367,7 @@
         "tags": [
           "Context"
         ],
-        "summary": "Cuaca untuk satu titik",
+        "summary": "Cuaca dan prakiraan untuk satu titik",
         "security": [
           {},
           {
@@ -1378,6 +1378,8 @@
           }
         ],
         "parameters": [
+          { "$ref": "#/components/parameters/VisitDateQuery" },
+          { "$ref": "#/components/parameters/VisitPeriodQuery" },
           {
             "name": "lat",
             "in": "query",
@@ -1419,6 +1421,7 @@
                     "weather": {
                       "$ref": "#/components/schemas/Weather"
                     },
+                    "forecast": { "$ref": "#/components/schemas/VisitForecast" },
                     "advisory": {
                       "$ref": "#/components/schemas/Advisory"
                     },
@@ -1431,7 +1434,7 @@
             }
           },
           "400": {
-            "description": "Koordinat tidak valid",
+            "description": "Koordinat, tanggal, atau periode prakiraan tidak valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -1491,6 +1494,8 @@
           }
         ],
         "parameters": [
+          { "$ref": "#/components/parameters/VisitDateQuery" },
+          { "$ref": "#/components/parameters/VisitPeriodQuery" },
           {
             "name": "lat",
             "in": "query",
@@ -1549,7 +1554,7 @@
             }
           },
           "400": {
-            "description": "Koordinat tidak valid",
+            "description": "Koordinat, tanggal, atau periode prakiraan tidak valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -1605,6 +1610,8 @@
           {}
         ],
         "parameters": [
+          { "$ref": "#/components/parameters/VisitDateQuery" },
+          { "$ref": "#/components/parameters/VisitPeriodQuery" },
           {
             "name": "lat",
             "in": "query",
@@ -1654,7 +1661,7 @@
             }
           },
           "400": {
-            "description": "Koordinat tidak valid",
+            "description": "Koordinat, tanggal, atau periode prakiraan tidak valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -1899,6 +1906,10 @@
                     "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
                     "example": "09:30"
                   },
+                  "planned_period": {
+                    "$ref": "#/components/schemas/VisitPeriod",
+                    "default": "all"
+                  },
                   "note": {
                     "type": "string",
                     "maxLength": 500
@@ -1928,7 +1939,7 @@
             }
           },
           "400": {
-            "description": "place_id/tanggal/jam tidak valid",
+            "description": "place_id, tanggal, jam, atau periode tidak valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -1972,7 +1983,12 @@
                     "format": "date"
                   },
                   "planned_time": {
-                    "type": "string"
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Jam berangkat dalam format HH:MM. Kirim null untuk mengosongkan jam."
+                  },
+                  "planned_period": {
+                    "$ref": "#/components/schemas/VisitPeriod"
                   },
                   "status": {
                     "type": "string",
@@ -2087,7 +2103,7 @@
           "Plans"
         ],
         "summary": "Prakiraan cuaca untuk rencana yang akan datang",
-        "description": "Mencocokkan rencana kunjungan (maks 3 hari ke depan) dengan prakiraan cuaca di lokasi & tanggal rencana. Menghasilkan peringatan kalau destinasi outdoor berpotensi kehujanan - implementasi konkret bounded context 'Konteks Lingkungan'.",
+        "description": "Prakiraan dan peringatan hujan berdasarkan lokasi, tanggal, dan periode kunjungan. Rentang prakiraan mencakup 16 hari mulai hari ini (WIB).",
         "security": [
           {
             "bearerAuth": []
@@ -2113,6 +2129,10 @@
                     "meta": {
                       "type": "object",
                       "properties": {
+                        "forecast_days": {
+                          "type": "integer",
+                          "example": 16
+                        },
                         "note": {
                           "type": "string"
                         },
@@ -2517,6 +2537,20 @@
         "in": "header",
         "name": "X-API-Key",
         "description": "Key kelompok mitra, format dt_ + 32 karakter. Cek dengan GET /partner/whoami."
+      }
+    },
+    "parameters": {
+      "VisitDateQuery": {
+        "name": "date",
+        "in": "query",
+        "description": "Tanggal kunjungan dalam rentang 16 hari termasuk hari ini (WIB).",
+        "schema": { "type": "string", "format": "date" }
+      },
+      "VisitPeriodQuery": {
+        "name": "period",
+        "in": "query",
+        "description": "Periode kunjungan. Gunakan bersama date. Default all.",
+        "schema": { "$ref": "#/components/schemas/VisitPeriod" }
       }
     },
     "schemas": {
@@ -3185,6 +3219,22 @@
           }
         ]
       },
+      "VisitForecast": {
+        "type": "object",
+        "description": "Prakiraan pada tanggal dan periode yang diminta.",
+        "properties": {
+          "date": { "type": "string", "format": "date" },
+          "period": { "$ref": "#/components/schemas/VisitPeriod" },
+          "weather": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/DailyForecast" },
+              { "type": "null" }
+            ]
+          },
+          "best_window": { "$ref": "#/components/schemas/BestWindow" },
+          "advisory": { "$ref": "#/components/schemas/Advisory" }
+        }
+      },
       "RecommendationsResponse": {
         "type": "object",
         "properties": {
@@ -3239,6 +3289,9 @@
           },
           "total_candidates": {
             "type": "integer"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/VisitForecast"
           },
           "recommendations": {
             "type": "array",
@@ -3314,6 +3367,13 @@
             "additionalProperties": {
               "type": "integer"
             }
+          },
+          "forecast_dates": {
+            "type": "array",
+            "items": { "type": "string", "format": "date" }
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/VisitForecast"
           },
           "total_nearby": {
             "type": "integer"
@@ -3391,6 +3451,11 @@
           }
         }
       },
+      "VisitPeriod": {
+        "type": "string",
+        "enum": ["all", "morning", "midday", "afternoon"],
+        "description": "Seharian, Pagi (08–11 WIB), Siang (12–15 WIB), atau Sore (16–18 WIB)."
+      },
       "VisitPlan": {
         "type": "object",
         "properties": {
@@ -3431,6 +3496,12 @@
               "null"
             ]
           },
+          "planned_period": {
+            "$ref": "#/components/schemas/VisitPeriod"
+          },
+          "place_category": {
+            "type": ["string", "null"]
+          },
           "note": {
             "type": [
               "string",
@@ -3462,7 +3533,16 @@
               "forecast": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/DailyForecast"
+                    "allOf": [
+                      { "$ref": "#/components/schemas/DailyForecast" },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "period": { "$ref": "#/components/schemas/VisitPeriod" },
+                          "temperature_c": { "type": ["number", "null"] }
+                        }
+                      }
+                    ]
                   },
                   {
                     "type": "null"

@@ -75,10 +75,12 @@ CREATE TABLE IF NOT EXISTS visit_plans (
   user_id       INTEGER NOT NULL,
   place_id      TEXT NOT NULL,
   place_name    TEXT,
+  place_category TEXT,
   lat           REAL,
   lng           REAL,
   planned_date  TEXT NOT NULL,
   planned_time  TEXT,
+  planned_period TEXT NOT NULL DEFAULT 'all' CHECK (planned_period IN ('all', 'morning', 'midday', 'afternoon')),
   note          TEXT,
   status        TEXT NOT NULL DEFAULT 'planned',
   created_at    TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -118,6 +120,15 @@ CREATE TABLE IF NOT EXISTS partner_keys (
   request_count  INTEGER NOT NULL DEFAULT 0
 );
 `);
+
+db.transaction(() => {
+  const columns = new Set(db.pragma('table_info(visit_plans)').map(column => column.name));
+  if (!columns.has('planned_period')) {
+    db.exec(`ALTER TABLE visit_plans ADD COLUMN planned_period TEXT NOT NULL DEFAULT 'all'
+      CHECK (planned_period IN ('all', 'morning', 'midday', 'afternoon'))`);
+  }
+  if (!columns.has('place_category')) db.exec('ALTER TABLE visit_plans ADD COLUMN place_category TEXT');
+}).immediate();
 
 /** Kolom role (user/admin) ditambahkan di v2.1 untuk otorisasi per peran. */
 try {

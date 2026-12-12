@@ -128,6 +128,4 @@ module.exports = {
   lookup,
   touch,
   toPublic,
-  hashKey,
-  normalizeScopes,
 };
