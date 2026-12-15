@@ -31,6 +31,26 @@ function isVisitDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function serializeDepartureAdvice(value, date, arrival) {
+  if (value == null) return null;
+  const { vehicle, departure, duration_minutes } = value;
+  const departureTime = typeof departure === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(departure)
+    ? Date.parse(departure) : NaN;
+  const arrivalTime = arrival ? Date.parse(date + 'T' + arrival + ':00+07:00') : NaN;
+  if (!['motorcycle', 'car'].includes(vehicle) || !Number.isFinite(departureTime) || !(departureTime < arrivalTime) ||
+      (duration_minutes !== undefined && (!Number.isInteger(duration_minutes) || duration_minutes < 0))) {
+    const error = new Error('Saran berangkat harus memiliki kendaraan dan waktu sebelum jam tiba.');
+    error.status = 400;
+    error.code = 'invalid_departure_advice';
+    throw error;
+  }
+  return JSON.stringify({ vehicle, departure: new Date(departureTime).toISOString(), duration_minutes });
+}
+
+function planResponse(row) {
+  return { ...row, departure_advice: JSON.parse(row.departure_advice || 'null') };
+}
+
 function savedSnapshot(userId, placeId) {
   const saved = db.prepare('SELECT snapshot FROM saved_places WHERE user_id = ? AND place_id = ?').get(userId, placeId);
   try {
@@ -56,7 +76,7 @@ router.get('/', requireAuth, (req, res, next) => {
           )
           .all(req.user.sub);
 
-    res.json({ total: rows.length, plans: rows });
+    res.json({ total: rows.length, plans: rows.map(planResponse) });
   } catch (err) {
     next(err);
   }
@@ -68,7 +88,7 @@ router.get('/', requireAuth, (req, res, next) => {
  */
 router.post('/', requireAuth, async (req, res, next) => {
   try {
-    const { place_id, planned_date, planned_arrival_time, planned_time, planned_period = 'all', note } = req.body || {};
+    const { place_id, planned_date, planned_arrival_time, planned_time, planned_period = 'all', note, departure_advice } = req.body || {};
 
     if (!overpass.parsePlaceId(String(place_id || ''))) {
       return res.status(400).json({
@@ -90,6 +110,7 @@ router.post('/', requireAuth, async (req, res, next) => {
     }
     if (!weatherSvc.isForecastPeriod(planned_period)) return res.status(400).json(periodError);
     if (!isArrivalTime(planned_arrival_time)) return res.status(400).json(arrivalError);
+    const advice = serializeDepartureAdvice(departure_advice, planned_date, planned_arrival_time);
 
     let place;
     try {
@@ -103,8 +124,8 @@ router.post('/', requireAuth, async (req, res, next) => {
     const info = db
       .prepare(
         `INSERT INTO visit_plans
-           (user_id, place_id, place_name, place_category, lat, lng, planned_date, planned_time, planned_arrival_time, planned_period, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (user_id, place_id, place_name, place_category, lat, lng, planned_date, planned_time, planned_arrival_time, planned_period, note, departure_advice)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         req.user.sub,
@@ -117,11 +138,12 @@ router.post('/', requireAuth, async (req, res, next) => {
         planned_time ? String(planned_time) : null,
         planned_arrival_time ?? null,
         planned_period,
-        note ? String(note).slice(0, 500) : null
+        note ? String(note).slice(0, 500) : null,
+        advice
       );
 
     const row = db.prepare('SELECT * FROM visit_plans WHERE id = ?').get(info.lastInsertRowid);
-    res.status(201).json({ message: 'Rencana kunjungan dibuat', plan: row });
+    res.status(201).json({ message: 'Rencana kunjungan dibuat', plan: planResponse(row) });
   } catch (err) {
     next(err);
   }
@@ -139,7 +161,7 @@ router.patch('/:id', requireAuth, (req, res, next) => {
         .json({ error: 'plan_not_found', message: 'Rencana tidak ditemukan' });
     }
 
-    const { planned_date, planned_time, planned_arrival_time, planned_period, status, note } = req.body || {};
+    const { planned_date, planned_time, planned_arrival_time, planned_period, status, note, departure_advice } = req.body || {};
 
     if (planned_date !== undefined && !isVisitDate(planned_date)) {
       return res
@@ -163,11 +185,17 @@ router.patch('/:id', requireAuth, (req, res, next) => {
       });
     }
 
+    const date = planned_date ?? row.planned_date;
+    const arrival = planned_arrival_time === undefined ? row.planned_arrival_time : planned_arrival_time;
+    const sameSchedule = date === row.planned_date && arrival === row.planned_arrival_time;
+    const advice = departure_advice === undefined && sameSchedule
+      ? row.departure_advice : serializeDepartureAdvice(departure_advice, date, arrival);
     db.prepare(
       `UPDATE visit_plans SET
          planned_date = COALESCE(?, planned_date),
          planned_time = ?,
          planned_arrival_time = ?,
+         departure_advice = ?,
          planned_period = COALESCE(?, planned_period),
          status       = COALESCE(?, status),
          note         = COALESCE(?, note)
@@ -175,7 +203,8 @@ router.patch('/:id', requireAuth, (req, res, next) => {
     ).run(
       planned_date ? String(planned_date) : null,
       planned_time === null ? null : planned_time ? String(planned_time) : row.planned_time,
-      planned_arrival_time === undefined ? row.planned_arrival_time : planned_arrival_time,
+      arrival,
+      advice,
       planned_period ?? null,
       status ? String(status) : null,
       note !== undefined ? String(note).slice(0, 500) : null,
@@ -184,7 +213,7 @@ router.patch('/:id', requireAuth, (req, res, next) => {
     );
 
     const updated = db.prepare('SELECT * FROM visit_plans WHERE id = ?').get(req.params.id);
-    res.json({ message: 'Rencana diperbarui', plan: updated });
+    res.json({ message: 'Rencana diperbarui', plan: planResponse(updated) });
   } catch (err) {
     next(err);
   }
@@ -226,7 +255,7 @@ router.get('/outlook', requireAuth, async (req, res, next) => {
 
     const results = [];
     for (const plan of rows) {
-      const entry = { ...plan, forecast: null, alert: null };
+      const entry = { ...planResponse(plan), forecast: null, alert: null };
 
       if (plan.planned_date <= lastDate && plan.lat != null && plan.lng != null) {
         try {

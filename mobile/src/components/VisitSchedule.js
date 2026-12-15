@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { Gradient, Icon, Txt, styles } from './Ui';
 import { COLORS } from '../theme/colors';
 import { dateKey, localDate, shortDate } from '../utils/format';
-import { forecastDate, periodLabel, scheduleDateLabel, scheduleLabel } from '../utils/forecast';
+import { forecastDate, scheduleDateLabel, scheduleLabel } from '../utils/forecast';
 
 const clock = require('../../assets/figma/schedule-clock.svg');
 const dateIcon = require('../../assets/figma/schedule-date.svg');
@@ -22,15 +22,14 @@ function MonthButton({ forward, target, onPress }) {
   </Pressable>;
 }
 
-export function VisitSchedule({ date, period, availableDates, draft, onSelect, onToggleCalendar }) {
+export function VisitSchedule({ date, availableDates, draft, onSelect, onToggleCalendar }) {
   const inCalendar = Boolean(draft);
   const activeDate = draft || date;
   const quickDates = [null, forecastDate(1), forecastDate(2)];
   const badge = inCalendar ? `${availableDates.length} Hari` : date ? 'Prakiraan' : null;
   const activeLabel = inCalendar
     ? scheduleDateLabel(draft)
-    : `${scheduleLabel(date)} · ${scheduleDateLabel(date || forecastDate(), Boolean(date))}` +
-      (date && period !== 'all' ? ` · ${periodLabel(period)}` : '');
+    : `${scheduleLabel(date)} · ${scheduleDateLabel(date || forecastDate(), Boolean(date))}`;
 
   return <View style={[local.panel, local.schedule]}>
     <View style={styles.between}>

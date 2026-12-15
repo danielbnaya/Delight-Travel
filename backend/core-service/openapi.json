@@ -1912,6 +1912,9 @@
                     "description": "Target jam tiba di destinasi dalam WIB.",
                     "example": "18:30"
                   },
+                  "departure_advice": {
+                    "$ref": "#/components/schemas/DepartureAdvice"
+                  },
                   "planned_period": {
                     "$ref": "#/components/schemas/VisitPeriod",
                     "default": "all"
@@ -1997,6 +2000,9 @@
                     "type": ["string", "null"],
                     "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
                     "description": "Target jam tiba dalam WIB. Kirim null untuk mengosongkannya."
+                  },
+                  "departure_advice": {
+                    "$ref": "#/components/schemas/DepartureAdvice"
                   },
                   "planned_period": {
                     "$ref": "#/components/schemas/VisitPeriod"
@@ -3472,6 +3478,16 @@
         "enum": ["all", "morning", "midday", "afternoon"],
         "description": "Seharian, Pagi (08–11 WIB), Siang (12–15 WIB), atau Sore (16–18 WIB)."
       },
+      "DepartureAdvice": {
+        "type": ["object", "null"],
+        "description": "Saran OnTime yang disimpan untuk tanggal dan jam tiba rencana. Kirim null untuk menghapus saran.",
+        "required": ["vehicle", "departure"],
+        "properties": {
+          "vehicle": { "type": "string", "enum": ["motorcycle", "car"] },
+          "departure": { "type": "string", "format": "date-time" },
+          "duration_minutes": { "type": "integer", "minimum": 0 }
+        }
+      },
       "VisitPlan": {
         "type": "object",
         "properties": {
@@ -3515,6 +3531,9 @@
           "planned_arrival_time": {
             "type": ["string", "null"],
             "description": "Target jam tiba di destinasi dalam format HH:MM (WIB)."
+          },
+          "departure_advice": {
+            "$ref": "#/components/schemas/DepartureAdvice"
           },
           "planned_period": {
             "$ref": "#/components/schemas/VisitPeriod"

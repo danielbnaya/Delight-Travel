@@ -890,24 +890,37 @@ function assert(cond, msg) {
   await t('jam tiba tersimpan terpisah dan outlook mengikuti jam yang dipilih', async () => {
     const headers = { Authorization: `Bearer ${tok}` };
     const planned_date = weatherFixture().daily.time[15];
-    const body = { place_id: 'n1001', planned_date, planned_arrival_time: '20:30' };
+    const departure_advice = { vehicle: 'car', departure: planned_date + 'T19:45:00+07:00', duration_minutes: 30 };
+    const body = { place_id: 'n1001', planned_date, planned_arrival_time: '20:30', departure_advice, note: 'Bawa kamera' };
     const created = await hit('/api/plans', { method: 'POST', headers, body });
     const plan = created.body.plan;
     assert(created.status === 201 && plan.planned_arrival_time === '20:30' && plan.planned_time === null,
       'jam tiba tidak tersimpan terpisah dari jam berangkat');
+    assert(plan.departure_advice?.vehicle === 'car' && plan.departure_advice.duration_minutes === 30 &&
+      plan.departure_advice.departure === new Date(departure_advice.departure).toISOString(), 'saran berangkat mobil tidak tersimpan');
 
     const outlook = async () => {
       const result = await hit('/api/plans/outlook', { headers });
       return result.body.plans.find(item => item.id === plan.id);
     };
     const evening = await outlook();
+    assert(evening.note === 'Bawa kamera' && evening.departure_advice?.vehicle === 'car', 'catatan atau saran hilang dari outlook');
     assert(evening.forecast?.time === `${planned_date}T20:00` && evening.alert?.message.includes('20:30'),
       'prakiraan malam tidak mengikuti jam tiba');
     const path = `/api/plans/${plan.id}`;
+    const noteEdit = await hit(path, { method: 'PATCH', headers, body: { note: 'Bawa jaket' } });
+    assert(noteEdit.body.plan.departure_advice?.vehicle === 'car' && noteEdit.body.plan.note === 'Bawa jaket',
+      'mengedit catatan menghapus saran');
+    const invalidAdvice = await hit(path, { method: 'PATCH', headers, body: {
+      departure_advice: { ...departure_advice, departure: planned_date + 'T21:00:00+07:00' },
+    } });
+    assert(invalidAdvice.status === 400 && invalidAdvice.body.error === 'invalid_departure_advice', 'saran setelah jam tiba diterima');
     const invalid = await hit(path, { method: 'PATCH', headers, body: { planned_arrival_time: '24:00' } });
     assert(invalid.status === 400 && invalid.body.error === 'invalid_arrival_time', 'jam di luar rentang diterima');
     const patch = await hit(path, { method: 'PATCH', headers, body: { planned_arrival_time: '13:45' } });
     assert(patch.status === 200 && patch.body.plan.planned_arrival_time === '13:45', 'jam tiba tidak diperbarui');
+    assert(patch.body.plan.departure_advice === null && patch.body.plan.note === 'Bawa jaket',
+      'ubah jam tiba mempertahankan saran lama atau menghapus catatan');
     const midday = await outlook();
     assert(midday.forecast?.time === `${planned_date}T13:00` && midday.forecast.precipitation_probability_max === 10 &&
       midday.alert === null, 'outlook masih memakai prakiraan lama atau prakiraan harian');

@@ -46,7 +46,11 @@ export function TravelProvider({ children }) {
   const chooseCity = (city) => {
     locationRequest.current += 1;
     setCoordinates({ lat: city.lat, lng: city.lng });
-    setLocationName(city.label || city.display_name || city.city || null);
+    const addressParts = (city.display_name || '').split(',').map(part => part.trim());
+    const [placeName] = addressParts;
+    const municipality = addressParts.find(part => /^(kota|kabupaten)\s/i.test(part)) || city.city;
+    const label = [...new Set([placeName, municipality].filter(Boolean))].join(', ');
+    setLocationName(placeName ? label : city.label || label || null);
     setLocationError(null);
     setLocationBusy(false);
   };

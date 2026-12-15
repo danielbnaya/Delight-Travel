@@ -1,25 +1,27 @@
-import { useCallback, useMemo, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Attribution, Button, Chip, Gradient, Header, Icon, Input, Sheet, Tag, Txt, styles } from '../components/Ui';
 import { Photo, placeSetting } from '../components/Destinations';
-import DepartureEstimate from '../components/DepartureEstimate';
+import DepartureEstimate, { useDepartureEstimate } from '../components/DepartureEstimate';
 import PhotoCredit from '../components/PhotoCredit';
 import { VisitWeatherNote } from '../components/Weather';
 import { useAuth } from '../context/AuthContext';
 import { useTravel } from '../context/TravelContext';
 import useResource from '../hooks/useResource';
 import useVisitPhoto from '../hooks/useVisitPhoto';
+import { storeLocalDepartureAdvice } from '../services/PlanDepartureStorage';
 import { categories, dateKey, distance, localDate, shortDate, weatherIcon, weekDay } from '../utils/format';
 import { forecastDate, matchesForecast, scheduleLabel, temperatureLabel, visitWeatherNote } from '../utils/forecast';
+import { parseOpeningHours, visitTimeError } from '../utils/visitHours';
 import { COLORS } from '../theme/colors';
 
 const timeLabel = date => [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, '0')).join(':');
 const visitTimes = ['09:00', '11:00', '13:30', '15:30', '18:00', '20:00'];
 
 export default function PlanFormScreen({ navigation, route }) {
-  const { place, plan, visitDate } = route.params;
-  const { useApi } = useAuth();
+  const { place, plan, visitDate, showEstimate } = route.params;
+  const { useApi, session } = useAuth();
   const { coordinates, refreshPlans } = useTravel();
   const [date, setDate] = useState(plan?.planned_date || visitDate || forecastDate(1));
   const [time, setTime] = useState(plan?.planned_arrival_time || '');
@@ -28,10 +30,31 @@ export default function PlanFormScreen({ navigation, route }) {
   const [picker, setPicker] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [estimateAttempt, setEstimateAttempt] = useState(0);
-  const [estimateOpen, setEstimateOpen] = useState(false);
+  const [estimateAttempt, setEstimateAttempt] = useState(showEstimate ? 1 : 0);
+  const [estimateOpen, setEstimateOpen] = useState(Boolean(showEstimate));
+  const [vehicle, setVehicle] = useState(plan?.departure_advice?.vehicle || 'motorcycle');
+  const [now, setNow] = useState(Date.now);
   const { lat, lng } = place;
+  const needsHours = place.opening_hours === undefined && Boolean(place.id);
+  const loadPlace = useCallback(signal => needsHours
+    ? useApi('/places/' + encodeURIComponent(place.id), { signal }) : null, [needsHours, place.id, useApi]);
+  const details = useResource(loadPlace);
+  const hoursLoading = needsHours && details.loading;
+  const rawHours = place.opening_hours ?? details.data?.place?.opening_hours;
+  const openingHours = useMemo(() => parseOpeningHours(rawHours, lat, lng), [rawHours, lat, lng]);
+  const timeOptions = visitTimes.filter(item => !visitTimeError(date, item, openingHours, now));
+  if (!timeOptions.length) {
+    for (let minute = 0; minute < 1440 && timeOptions.length < 6; minute += 15) {
+      const item = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+      if (!visitTimeError(date, item, openingHours, now)) timeOptions.push(item);
+    }
+  }
+  const selectedTimeError = time ? visitTimeError(date, time, openingHours, now) : null;
   const destination = useMemo(() => ({ lat, lng }), [lat, lng]);
+  const estimate = useDepartureEstimate({ date, origin: coordinates, destination, attempt: estimateAttempt,
+    targetTime: selectedTimeError || hoursLoading ? '' : time, vehicle });
+  const savedAdvice = plan?.departure_advice;
+  const keepAdvice = savedAdvice?.vehicle === vehicle && plan.planned_date === date && plan.planned_arrival_time === time;
   const { photos, placeholder } = useVisitPhoto(place);
   const inForecast = date >= forecastDate() && date <= forecastDate(15);
   const canLoadWeather = Boolean(time) && inForecast && Number.isFinite(lat) && Number.isFinite(lng);
@@ -48,6 +71,10 @@ export default function PlanFormScreen({ navigation, route }) {
   const visitWeather = canLoadWeather && hourly.find(item => item.time === `${date}T${forecastHour}`);
   const rainChance = visitWeather?.precipitation_probability;
   const fromExplore = !plan && date === visitDate;
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
   let forecastMessage = 'Prakiraan per jam belum tersedia untuk jadwal ini.';
   if (canLoadWeather && weather.loading) forecastMessage = 'Memuat prakiraan…';
   else if (canLoadWeather && weather.error) forecastMessage = 'Prakiraan cuaca belum dapat dimuat.';
@@ -56,8 +83,22 @@ export default function PlanFormScreen({ navigation, route }) {
   }
 
   function selectTime(value) {
+    const issue = visitTimeError(date, value, openingHours);
+    if (issue) {
+      setError(issue);
+      return;
+    }
     setTime(value);
     setError(null);
+  }
+
+  function selectDate(value) {
+    setDate(value);
+    setError(null);
+    if (time && visitTimeError(value, time, openingHours)) {
+      setTime('');
+      setEstimateOpen(false);
+    }
   }
 
   function toggleEstimate() {
@@ -66,18 +107,19 @@ export default function PlanFormScreen({ navigation, route }) {
   }
 
   function openPicker(mode) {
-    const initial = localDate(date);
+    const today = forecastDate();
+    const initial = localDate(mode === 'date' && date < today ? today : date);
     if (mode !== 'date') {
-      const [hours, minutes] = (time || '11:00').split(':').map(Number);
+      const [hours, minutes] = (time && !selectedTimeError ? time : timeOptions[0] || '11:00').split(':').map(Number);
       initial.setHours(hours, minutes, 0, 0);
     }
     const props = {
       value: initial, mode: mode === 'date' ? 'date' : 'time', is24Hour: true,
-      minimumDate: mode === 'date' && !plan ? localDate(forecastDate()) : undefined,
+      minimumDate: mode === 'date' ? localDate(today) : undefined,
       onChange: (event, value) => {
         setPicker(null);
         if (event.type !== 'set' || !value) return;
-        if (mode === 'date') setDate(dateKey(value));
+        if (mode === 'date') selectDate(dateKey(value));
         else selectTime(timeLabel(value));
       },
     };
@@ -86,20 +128,29 @@ export default function PlanFormScreen({ navigation, route }) {
   }
 
   async function submit() {
-    if (busy) return;
+    if (busy || estimate.loading || hoursLoading) return;
     if (!time) {
       setError('Pilih jam kunjungan terlebih dahulu.');
+      return;
+    }
+    const issue = visitTimeError(date, time, openingHours);
+    if (issue && (date !== plan?.planned_date || time !== plan?.planned_arrival_time)) {
+      setError(issue);
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const body = { planned_date: date, planned_arrival_time: time, planned_period: 'all', note: note.trim() };
-      if (plan) {
-        await useApi('/plans/' + plan.id, { method: 'PATCH', body: { ...body, status } });
-      } else {
-        await useApi('/plans', { method: 'POST', body: { ...body, place_id: place.id } });
-      }
+      const departure_advice = estimate.advice ?? (keepAdvice && !estimate.checked ? savedAdvice : null);
+      const body = { planned_date: date, planned_arrival_time: time, planned_period: 'all', note: note.trim(), departure_advice };
+      const saved = plan
+        ? await useApi('/plans/' + plan.id, { method: 'PATCH', body: { ...body, status } })
+        : await useApi('/plans', { method: 'POST', body: { ...body, place_id: place.id } });
+      await storeLocalDepartureAdvice(session?.user?.id, saved?.plan, departure_advice).catch(() => {
+        if (departure_advice && saved?.plan?.departure_advice === undefined) {
+          Alert.alert('Rencana tersimpan', 'Saran OnTime belum dapat disimpan di perangkat ini.');
+        }
+      });
       refreshPlans();
       navigation.popTo('Main', { screen: 'Rencana' });
     } catch (error) {
@@ -137,7 +188,7 @@ export default function PlanFormScreen({ navigation, route }) {
             const chosen = date === item;
             const color = chosen ? COLORS.background : COLORS.ink;
             return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: chosen }}
-              onPress={() => setDate(item)} style={[local.dateCard, chosen && local.checkedDate]}>
+              onPress={() => selectDate(item)} style={[local.dateCard, chosen && local.checkedDate]}>
               <Txt kind="strong" size={12} color={chosen ? COLORS.faint : COLORS.navy}>{item === forecastDate() ? 'Hari Ini' : item === forecastDate(1) ? 'Besok' : weekDay(item)}</Txt>
               <Txt kind="subheading" size={16} color={color}>{shortDate(item)}</Txt>
             </Pressable>;
@@ -154,10 +205,13 @@ export default function PlanFormScreen({ navigation, route }) {
             <Txt kind="subheading" size={16}>Jam Kunjungan</Txt>
             <Txt size={12} color="#334959">Jam kamu ingin tiba di destinasi</Txt>
           </View>
-          {place.opening_hours ? <Txt kind="strong" size={12} color={COLORS.blue} numberOfLines={2} style={{ flexShrink: 1 }}>Buka {place.opening_hours}</Txt> : null}
+          {rawHours ? <Txt kind="strong" size={12} color={COLORS.blue} numberOfLines={2} style={{ flexShrink: 1 }}>Buka {rawHours}</Txt> : null}
         </View>
+        {hoursLoading ? <Txt size={12}>Memeriksa jam buka destinasi…</Txt>
+          : !openingHours ? <Txt size={12} color={COLORS.navy}>Jam buka belum bisa diverifikasi. Periksa sebelum berangkat.</Txt> : null}
+        {!hoursLoading && !timeOptions.length ? <Txt size={12}>Tidak ada pilihan jam cepat. Coba tanggal lain atau periksa jam manual.</Txt> : null}
         <View style={local.timeGrid}>
-          {visitTimes.map(item => {
+          {!hoursLoading && timeOptions.map(item => {
             const selected = time === item;
             return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected }}
               onPress={() => selectTime(item)} style={[styles.chip, local.timeOption, selected && styles.active]}>
@@ -166,12 +220,13 @@ export default function PlanFormScreen({ navigation, route }) {
             </Pressable>;
           })}
         </View>
-        <Pressable onPress={() => openPicker('time')} accessibilityRole="button"
+        <Pressable disabled={hoursLoading} onPress={() => openPicker('time')} accessibilityRole="button"
           accessibilityLabel={`Jam kunjungan manual${time ? ` ${time} WIB` : ''}`} style={[styles.between, local.picker]}>
           <View style={[styles.row, local.pickerLabel]}><Icon name="manualTime" /><Txt kind="strong" size={14} color="#334959">Jam kunjungan manual</Txt></View>
           <Txt kind="mono" size={12}>{time ? `${time} WIB` : '—'}</Txt>
         </Pressable>
-        {time ? <Gradient colors={[COLORS.chip, '#C0D1D7', '#B4C9D0']} style={[styles.panel, local.corners, local.forecast]}>
+        {selectedTimeError && !error ? <Txt size={12} color={COLORS.danger}>{selectedTimeError}</Txt> : null}
+        {time && !selectedTimeError ? <Gradient colors={[COLORS.chip, '#C0D1D7', '#B4C9D0']} style={[styles.panel, local.corners, local.forecast]}>
           <Txt size={12} kind="strong" color={COLORS.blue}>Cuaca di Lokasi Tujuan</Txt>
           <Txt size={12} kind="mono" color={COLORS.navy}>{shortDate(date)} · {time} WIB</Txt>
           {visitWeather ? <>
@@ -187,7 +242,7 @@ export default function PlanFormScreen({ navigation, route }) {
             {forecastMessage}
           </Txt>}
         </Gradient> : null}
-        {time ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: estimateOpen }}
+        {time && !selectedTimeError && !hoursLoading ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: estimateOpen }}
           accessibilityLabel="Lihat Saran OnTime" onPress={toggleEstimate} style={[styles.between, local.estimateTrigger]}>
           <View style={[styles.row, local.pickerLabel]}>
             <Icon name="checkDeparture" />
@@ -195,9 +250,8 @@ export default function PlanFormScreen({ navigation, route }) {
           </View>
           <Icon name="estimateChevron" style={{ width: 16, height: 16, transform: [{ rotate: estimateOpen ? '0deg' : '180deg' }] }} />
         </Pressable> : null}
-        {estimateAttempt > 0 ? <View style={estimateOpen ? local.estimatePanel : { display: 'none' }}>
-          <DepartureEstimate date={date} origin={coordinates} destination={destination} open={estimateOpen}
-            attempt={estimateAttempt} targetTime={time} />
+        {estimateOpen && time && !selectedTimeError && !hoursLoading ? <View style={local.estimatePanel}>
+          <DepartureEstimate estimate={estimate} targetTime={time} vehicle={vehicle} onVehicle={setVehicle} />
         </View> : null}
         {picker ? <DateTimePicker {...picker} /> : null}
       </View>
@@ -214,7 +268,7 @@ export default function PlanFormScreen({ navigation, route }) {
       </View> : null}
       {error ? <Txt color={COLORS.danger} accessibilityLiveRegion="polite">{error}</Txt> : null}
       <View style={{ gap: 8 }}>
-        <Button title="Simpan Rencana Kunjungan" icon="savePlan" busy={busy} onPress={submit} />
+        <Button title="Simpan Rencana Kunjungan" icon="savePlan" busy={busy || estimate.loading || hoursLoading} onPress={submit} />
         <Button title="Batal" variant="secondary" disabled={busy} onPress={navigation.goBack} style={{ minHeight: 38 }} />
       </View>
       <Attribution />

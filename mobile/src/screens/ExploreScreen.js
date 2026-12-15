@@ -3,7 +3,7 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Attribution, Button, Chips, Header, Notice, Sheet, Txt, styles } from '../components/Ui';
 import { PlaceCard } from '../components/Destinations';
-import { ForecastCard, WeatherCard } from '../components/Weather';
+import { ForecastPreview, WeatherCard } from '../components/Weather';
 import { VisitCalendar, VisitSchedule } from '../components/VisitSchedule';
 import LocationPicker from '../components/LocationPicker';
 import { useAuth } from '../context/AuthContext';
@@ -13,7 +13,7 @@ import useCommonsPhotoSearch from '../hooks/useCommonsPhotoSearch';
 import usePlacePhoto from '../hooks/usePlacePhoto';
 import useResource from '../hooks/useResource';
 import { categories } from '../utils/format';
-import { forecastDate, matchesForecast, periodLabel, scheduleLabel } from '../utils/forecast';
+import { forecastDate, matchesForecast, scheduleLabel } from '../utils/forecast';
 import { COLORS } from '../theme/colors';
 
 const locationPin = require('../../assets/figma/explore-pin.svg');
@@ -26,45 +26,44 @@ export default function ExploreScreen({ navigation }) {
   const [filter, setFilter] = useState('all');
   const [expanded, setExpanded] = useState(null);
   const [selectedDate, setSelectedDate] = useState(null);
-  const [selectedPeriod, setSelectedPeriod] = useState('all');
   const [draft, setDraft] = useState(null);
   const today = forecastDate();
   const date = selectedDate && selectedDate >= today ? selectedDate : null;
-  const period = date ? selectedPeriod : 'all';
   const radius = session.user.max_radius_m || 5000;
   const preferences = Object.keys(categories).map(key => session.user.preferences?.[key]);
-  const requestKey = JSON.stringify([coordinates?.lat, coordinates?.lng, radius, date, period, preferences]);
+  const requestKey = JSON.stringify([coordinates?.lat, coordinates?.lng, radius, date, preferences]);
   const load = useCallback(async signal => {
     if (!coordinates) return null;
-    const query = { ...coordinates, radius, limit: 50, ...(date && { date, period }) };
+    const query = { ...coordinates, radius, limit: 50, ...(date && { date }) };
     return { result: await useApi('/recommendations/dashboard', { signal, query }), key: requestKey };
-  }, [useApi, coordinates, radius, date, period, requestKey]);
+  }, [useApi, coordinates, radius, date, requestKey]);
   const dashboard = useResource(load);
   const result = dashboard.data?.result;
   const locationData = result?.coordinates?.lat === coordinates?.lat &&
     result?.coordinates?.lng === coordinates?.lng ? result : null;
   const data = dashboard.data?.key === requestKey ? locationData : null;
-  const forecast = matchesForecast(data?.forecast, date, period) ? data.forecast : null;
+  const forecast = matchesForecast(data?.forecast, date, 'all') ? data.forecast : null;
   const availableDates = (locationData?.forecast_dates || []).filter(value => value >= today && value <= forecastDate(15));
-  const loadHourly = useCallback(signal => coordinates && !date && data?.weather && !data.weather.hourly_next_6h
-    ? useApi('/context/weather', { signal, query: coordinates })
-    : null, [coordinates, data?.weather, date, useApi]);
+  const needsCurrentHours = Boolean(!date && data?.weather && !data.weather.hourly_next_6h);
+  const loadHourly = useCallback(signal => coordinates && (date || needsCurrentHours)
+    ? useApi('/context/weather', { signal, query: { ...coordinates, ...(date && { date, period: 'all' }) } })
+    : null, [coordinates, date, needsCurrentHours, useApi]);
   const hourly = useResource(loadHourly);
   const loadPreview = useCallback(signal => coordinates && draft
-    ? useApi('/context/weather', { signal, query: { ...coordinates, date: draft, period } })
-    : null, [coordinates, draft, period, useApi]);
+    ? useApi('/context/weather', { signal, query: { ...coordinates, date: draft } })
+    : null, [coordinates, draft, useApi]);
   const preview = useResource(loadPreview);
   const previewForecast = preview.data?.coordinates?.lat === coordinates?.lat &&
-    preview.data?.coordinates?.lng === coordinates?.lng && matchesForecast(preview.data?.forecast, draft, period)
+    preview.data?.coordinates?.lng === coordinates?.lng && matchesForecast(preview.data?.forecast, draft, 'all')
     ? preview.data.forecast : null;
   const categoryKey = requestKey + '|' + filter;
   const loadCategory = useCallback(async signal => {
     if (!coordinates || filter === 'all') return null;
     const result = await useApi('/recommendations', {
-      signal, query: { ...coordinates, radius, category: filter, limit: 50, ...(date && { date, period }) },
+      signal, query: { ...coordinates, radius, category: filter, limit: 50, ...(date && { date }) },
     });
     return { key: categoryKey, places: result.recommendations, forecast: result.forecast };
-  }, [coordinates, filter, radius, date, period, categoryKey, useApi]);
+  }, [coordinates, filter, radius, date, categoryKey, useApi]);
   const category = useResource(loadCategory);
   const refresh = () => {
     dashboard.refresh();
@@ -75,7 +74,7 @@ export default function ExploreScreen({ navigation }) {
   const categoryItems = [['all', 'Semua'], ...Object.entries(categories).map(([key, [label]]) => [key, label])];
   const categoryResult = category.data?.key === categoryKey ? category.data : null;
   const places = filter === 'all' ? (date && !forecast ? [] : data?.recommendations || [])
-    : categoryResult && (!date || matchesForecast(categoryResult.forecast, date, period)) ? categoryResult.places || [] : [];
+    : categoryResult && (!date || matchesForecast(categoryResult.forecast, date, 'all')) ? categoryResult.places || [] : [];
   const expandedId = expanded && expanded.coordinates === coordinates && expanded.radius === radius
     ? expanded.placeId : null;
   const expandedPlace = places.find(place => place.id === expandedId);
@@ -96,12 +95,13 @@ export default function ExploreScreen({ navigation }) {
   const weatherFallback = hourly.data?.coordinates?.lat === coordinates?.lat &&
     hourly.data?.coordinates?.lng === coordinates?.lng
     ? hourly.data : null;
-  const weather = weatherFallback ? { ...data?.weather, ...weatherFallback.weather } : data?.weather;
-  const heading = scheduleLabel(date) + (date && period !== 'all' ? ` ${periodLabel(period)}` : '');
+  const weather = !date && weatherFallback ? { ...data?.weather, ...weatherFallback.weather } : data?.weather;
+  const dailyHours = matchesForecast(weatherFallback?.forecast, date, 'all')
+    ? weatherFallback.forecast.hourly : undefined;
+  const heading = scheduleLabel(date);
 
-  function selectSchedule(nextDate, nextPeriod = 'all') {
+  function selectSchedule(nextDate) {
     setSelectedDate(nextDate);
-    setSelectedPeriod(nextPeriod);
     setExpanded(null);
     setDraft(null);
   }
@@ -122,20 +122,20 @@ export default function ExploreScreen({ navigation }) {
         <Notice loading={locationBusy} message={locationError} />
         <Button title="Cari nama kota" onPress={() => setPicker(true)} />
       </> : <>
-        {locationData ? <VisitSchedule date={date} period={period} draft={draft} availableDates={availableDates}
+        {locationData ? <VisitSchedule date={date} draft={draft} availableDates={availableDates}
           onSelect={selectSchedule}
           onToggleCalendar={() => setDraft(draft ? null : availableDates.includes(date) ? date : availableDates[0])} /> : null}
         {draft && availableDates.includes(draft) ? <>
-          <VisitCalendar dates={availableDates} selected={draft} onSelect={setDraft} onApply={() => selectSchedule(draft, period)} />
-          <ForecastCard compact forecast={previewForecast} date={draft} period={period} loading={preview.loading} />
+          <VisitCalendar dates={availableDates} selected={draft} onSelect={setDraft} onApply={() => selectSchedule(draft)} />
+          <ForecastPreview forecast={previewForecast} date={draft} loading={preview.loading} />
           <Notice message={preview.error} retry={preview.refresh} />
         </> : <>
           {!locationData && dashboard.loading ? <Txt color={COLORS.muted}>Memuat cuaca dan rekomendasi destinasi…</Txt> : null}
           <Notice loading={!data && !locationData && dashboard.loading} message={dashboard.error} retry={dashboard.refresh} />
-          {date && locationData ? <ForecastCard forecast={forecast} date={date} period={period}
-            loading={dashboard.loading || !data && !dashboard.error} onPeriod={value => selectSchedule(date, value)} /> : null}
-          {!date && data ? <WeatherCard weather={weather} advisory={data.advisory}
-            best={weatherFallback?.best_window_6h ?? data.best_window_6h} radius={data.radius_m || radius} /> : null}
+          {date ? locationData && <WeatherCard date={date} forecast={forecast} dailyHours={dailyHours}
+            radius={data?.radius_m || radius} loading={dashboard.loading || !data && !dashboard.error}
+            hourlyLoading={hourly.loading} />
+            : data && <WeatherCard weather={weather} advisory={data.advisory} radius={data.radius_m || radius} />}
           {locationData ? <>
             <Chips items={categoryItems} value={filter} onChange={value => {
               if (value !== filter) setExpanded(null);
@@ -160,7 +160,7 @@ export default function ExploreScreen({ navigation }) {
                   alternateCorners={index % 2 === 1}
                   matchedPhoto={isExpanded ? matchedPhoto : null} photoStatus={isExpanded ? photoStatus : null}
                   onOpen={() => {
-                    if (isExpanded) navigation.navigate('Detail', { place, ...(date && { visitDate: date, visitPeriod: period }) });
+                    if (isExpanded) navigation.navigate('Detail', { place, ...(date && { visitDate: date }) });
                     else setExpanded({ placeId: place.id, coordinates, radius });
                   }} />;
               })}

@@ -11,10 +11,11 @@ import { useTravel } from '../context/TravelContext';
 import useResource from '../hooks/useResource';
 import useVisitPhoto from '../hooks/useVisitPhoto';
 import { busStops, visitBusArrivals } from '../services/PartnerMobility';
+import { removeLocalDepartureAdvice, withLocalDepartureAdvice } from '../services/PlanDepartureStorage';
 import { COLORS } from '../theme/colors';
 import { categories, distance, localDate, shortDate, weekDay } from '../utils/format';
 import { forecastDate, periodLabel, temperatureLabel, visitWeatherNote } from '../utils/forecast';
-import { directBusRoute, metersBetween, validPoint } from '../utils/mobility';
+import { directBusRoute, metersBetween, targetArrival, validPoint, wibParts } from '../utils/mobility';
 
 const tabs = [['all', 'Semua'], ['today', 'Hari Ini'], ['week', 'Minggu Ini']];
 const statuses = { planned: 'Direncanakan', done: 'Selesai', cancelled: 'Dibatalkan' };
@@ -26,8 +27,13 @@ export default function PlansScreen({ navigation }) {
   const [filter, setFilter] = useState('all');
   const [pending, setPending] = useState(null);
   const [today, setToday] = useState(() => forecastDate());
+  const userId = session?.user?.id;
   const load = useCallback(signal => useApi('/plans/outlook', { signal }), [useApi]);
-  const loadAll = useCallback(signal => useApi('/plans', { signal }), [useApi]);
+  const loadAll = useCallback(async signal => {
+    const result = await useApi('/plans', { signal });
+    const plans = await Promise.all((result.plans || []).map(plan => withLocalDepartureAdvice(userId, plan)));
+    return { ...result, plans };
+  }, [useApi, userId]);
   const plans = useResource(loadAll);
   const outlook = useResource(load);
   const tomorrow = forecastDate(1);
@@ -100,6 +106,7 @@ export default function PlansScreen({ navigation }) {
     setPending(id);
     try {
       await useApi('/plans/' + id, { method, body });
+      if (method === 'DELETE') await removeLocalDepartureAdvice(userId, id);
       refreshPlans();
     } catch (error) {
       report(error);
@@ -114,10 +121,7 @@ export default function PlansScreen({ navigation }) {
     <Sheet style={local.sheet}>
       <Chips items={tabs} value={filter} onChange={setFilter} />
       <View style={local.visits}>
-        <View style={styles.between}>
-          <Txt kind="subheading" size={22} style={{ flexShrink: 1 }}>Jadwal Mendatang</Txt>
-          {outlook.data?.meta?.forecast_days ? <Txt color="#334959" kind="strong" size={12}>Prakiraan {outlook.data.meta.forecast_days} Hari</Txt> : null}
-        </View>
+        <Txt kind="subheading" size={22}>Jadwal Mendatang</Txt>
         <Notice loading={!plans.data && plans.loading} message={plans.error} retry={plans.refresh} />
         {outlook.error ? <Notice message="Prakiraan untuk rencana belum tersedia." retry={outlook.refresh} /> : null}
         {!plans.loading && !plans.error && !items.length ? <Txt>Belum ada rencana untuk pilihan ini.</Txt> : null}
@@ -129,6 +133,8 @@ export default function PlansScreen({ navigation }) {
               arrivalPending={hasJourneys && arrivals.loading} /> : null}
             alternate={index % 2 === 1} disabled={pending !== null}
             onReschedule={() => navigation.navigate('PlanForm', { place, plan })}
+            onEstimate={plan.status === 'planned' && targetArrival(plan.planned_date, plan.planned_arrival_time)
+              ? () => navigation.navigate('PlanForm', { place, plan, showEstimate: true }) : null}
             onComplete={() => change(plan.id, 'PATCH', { status: 'done' })}
             onDelete={() => Alert.alert('Hapus rencana?', place.name, [
               { text: 'Batal', style: 'cancel' },
@@ -163,7 +169,7 @@ export default function PlansScreen({ navigation }) {
   </ScrollView>;
 }
 
-function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disabled, onReschedule, onComplete, onDelete }) {
+function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disabled, onReschedule, onEstimate, onComplete, onDelete }) {
   const { photos, placeholder } = useVisitPhoto(place);
   const period = plan.planned_period || 'all';
   const arrival = plan.planned_arrival_time;
@@ -177,6 +183,8 @@ function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disa
   const chance = forecast?.precipitation_probability_max;
   const condition = [forecast?.condition, chance == null ? null : `${chance}%`].filter(Boolean).join(' ');
   const periodName = period === 'all' ? 'Seharian' : periodLabel(period);
+  const advice = plan.departure_advice;
+  const departure = advice ? wibParts(advice.departure) : null;
 
   return <View style={[styles.panel, local.visitCard, alternate && local.alternate]}>
     <View style={local.visitHeader}>
@@ -201,6 +209,14 @@ function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disa
         </Txt>
       </View>
     </View>
+    {departure ? <View style={local.visitDetails}>
+      <View style={{ flex: 1 }}>
+        <Txt kind="strong" color="#334959" size={12}>Saran Jam Berangkat · {advice.vehicle === 'car' ? 'Mobil' : 'Motor'}</Txt>
+        <Txt kind="mono" size={12}>{departure.date !== plan.planned_date ? shortDate(departure.date) + ' · ' : ''}{departure.time} WIB</Txt>
+      </View>
+      {Number.isFinite(advice.duration_minutes) ? <Txt size={12}>{advice.duration_minutes} menit</Txt> : null}
+    </View> : onEstimate ? <Button compact variant="secondary" title="Hitung Saran OnTime"
+      disabled={disabled} onPress={onEstimate} /> : null}
     {alert?.message ? <View style={[local.alert, { backgroundColor: alert.level === 'warn' ? COLORS.warning : COLORS.chip }]}>
       <Icon name="visitWarning" />
       <Txt color={alert.level === 'warn' ? '#2C1700' : '#334959'} size={12} style={local.alertCopy}>
