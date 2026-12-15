@@ -6,18 +6,6 @@ export const categories = {
   belanja: ['Belanja', 'Belanja & Kriya', 'bag-handle-outline'],
 };
 
-const types = {
-  budaya: 'Penjelajah Budaya',
-  alam: 'Pencinta Alam',
-  kuliner: 'Petualang Rasa',
-  hiburan: 'Pencari Keseruan',
-  belanja: 'Pemburu Kriya',
-};
-
-export function travelerName(value) {
-  return typeof value === 'object' ? value?.label : types[value] || value;
-}
-
 export function distance(meters) {
   return Number.isFinite(meters) ? (meters / 1000).toFixed(1) + ' km' : null;
 }

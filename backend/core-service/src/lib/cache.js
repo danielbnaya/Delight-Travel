@@ -14,16 +14,12 @@ function nowSec() {
   return Math.floor(Date.now() / 1000);
 }
 
-/** Ambil dari cache. Return null kalau miss / expired. */
-function get(key) {
+/** Ambil cache yang masih segar, atau sertakan data lama jika diminta. */
+function get(key, { allowExpired = false } = {}) {
   const row = db
     .prepare('SELECT payload, expires_at FROM api_cache WHERE key = ?')
     .get(key);
-  if (!row) return null;
-  if (row.expires_at < nowSec()) {
-    db.prepare('DELETE FROM api_cache WHERE key = ?').run(key);
-    return null;
-  }
+  if (!row || (!allowExpired && row.expires_at < nowSec())) return null;
   try {
     return JSON.parse(row.payload);
   } catch {

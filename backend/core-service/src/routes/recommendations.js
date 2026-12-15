@@ -154,7 +154,6 @@ router.get('/dashboard', optionalAuth, rateLimit(), async (req, res, next) => {
       Math.max(200, Number(req.query.radius) || prefs.radius || 5000)
     );
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
-
     const [locRes, wxRes, poiRes] = await Promise.allSettled([
       nominatim.reverse(lat, lng),
       weatherSvc.getWeather(lat, lng),
@@ -232,6 +231,7 @@ router.get('/dashboard', optionalAuth, rateLimit(), async (req, res, next) => {
       recommendations: ranked.slice(0, limit),
       meta: {
         degraded_sources: degraded,
+        ...(poiRes.status === 'fulfilled' && poiRes.value.stale && { stale: true }),
         attribution:
           'Destinasi & geocoding © OpenStreetMap contributors (ODbL). Cuaca © Open-Meteo.',
       },

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
-import { Attribution, Button, Chip, Gradient, Header, Sheet, Tag, Txt, report, styles } from '../components/Ui';
+import { Attribution, Button, Chip, Gradient, Header, Sheet, Txt, report, styles } from '../components/Ui';
 import LocationPicker from '../components/LocationPicker';
 import { useAuth } from '../context/AuthContext';
 import { COLORS } from '../theme/colors';
-import { categories, travelerName } from '../utils/format';
+import { categories } from '../utils/format';
 
 const levels = [['Jarang', 0.15], ['Sesekali', 0.45], ['Suka', 0.75], ['Favorit', 1]];
 const nearest = value => levels.reduce((best, [, rank]) => Math.abs(rank - value) < Math.abs(best - value) ? rank : best, 0.15);
@@ -40,8 +40,7 @@ export default function ProfileScreen({ navigation }) {
   }
 
   return <ScrollView style={styles.page} contentContainerStyle={{ flexGrow: 1 }}>
-    <Header variant="profile" title={'Profil &\nPreferensi'} subtitle="Atur minat wisata dan jangkauan eksplorasimu."
-      right={<Tag soft style={{ position: 'absolute', right: 0, top: 4 }}>{travelerName(user.traveler_type)}</Tag>} />
+    <Header variant="profile" title={'Profil &\nPreferensi'} subtitle="Atur minat wisata dan jangkauan eksplorasimu." />
     <Sheet>
       <Gradient colors={['#D4E4E8', '#B0C6CE']} style={[styles.panel, styles.row, { padding: 16, borderColor: COLORS.faint, gap: 12 }]}>
         <Gradient style={{ width: 56, height: 56, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}>

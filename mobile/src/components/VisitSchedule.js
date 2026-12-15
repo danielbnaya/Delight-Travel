@@ -26,7 +26,7 @@ export function VisitSchedule({ date, period, availableDates, draft, onSelect, o
   const inCalendar = Boolean(draft);
   const activeDate = draft || date;
   const quickDates = [null, forecastDate(1), forecastDate(2)];
-  const badge = inCalendar ? `${availableDates.length} Hari` : date ? 'Prakiraan' : 'Real-time';
+  const badge = inCalendar ? `${availableDates.length} Hari` : date ? 'Prakiraan' : null;
   const activeLabel = inCalendar
     ? scheduleDateLabel(draft)
     : `${scheduleLabel(date)} · ${scheduleDateLabel(date || forecastDate(), Boolean(date))}` +
@@ -35,7 +35,7 @@ export function VisitSchedule({ date, period, availableDates, draft, onSelect, o
   return <View style={[local.panel, local.schedule]}>
     <View style={styles.between}>
       <Txt kind="subheading" size={16}>Pilih Jadwal</Txt>
-      <View style={local.badge}><Txt kind="mono" size={12} color={COLORS.blue}>{badge}</Txt></View>
+      {badge ? <View style={local.badge}><Txt kind="mono" size={12} color={COLORS.blue}>{badge}</Txt></View> : null}
     </View>
     <View style={local.quickDates}>
       {quickDates.map((value, index) => {
@@ -44,7 +44,8 @@ export function VisitSchedule({ date, period, availableDates, draft, onSelect, o
         return <Pressable key={value || 'now'} onPress={() => onSelect(value)} disabled={disabled}
           accessibilityRole="button" accessibilityState={{ selected, disabled }}
           style={[local.quickButton, selected && local.selected, disabled && local.disabled]}>
-          <Txt kind="strong" size={12} color={selected ? COLORS.chip : COLORS.ink}>{['Sekarang', 'Besok', 'Lusa'][index]}</Txt>
+          <Txt kind="strong" size={12} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+            color={selected ? COLORS.chip : COLORS.ink}>{['Sekarang', 'Besok', 'Lusa'][index]}</Txt>
         </Pressable>;
       })}
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: inCalendar, disabled: !availableDates.length }}
@@ -52,7 +53,8 @@ export function VisitSchedule({ date, period, availableDates, draft, onSelect, o
         style={[local.quickButton, local.calendarButton, (inCalendar || date && !quickDates.includes(date)) && local.selected,
           !availableDates.length && local.disabled]}>
         <Icon name="calendar-outline" size={12} color={inCalendar || date && !quickDates.includes(date) ? COLORS.chip : COLORS.blue} />
-        <Txt kind="strong" size={12} color={inCalendar || date && !quickDates.includes(date) ? COLORS.chip : COLORS.ink}>Pilih Tanggal</Txt>
+        <Txt kind="strong" size={12} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ flexShrink: 1 }}
+          color={inCalendar || date && !quickDates.includes(date) ? COLORS.chip : COLORS.ink}>Pilih Tanggal</Txt>
       </Pressable>
     </View>
     <View style={[local.activeDate, activeDate && local.plannedDate]}>
@@ -122,9 +124,12 @@ const local = StyleSheet.create({
   schedule: { gap: 8, borderColor: '#BFC8C9' },
   calendar: { gap: 12, borderColor: '#35586A59' },
   badge: { borderWidth: 1, borderColor: '#35586A33', borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: '#35586A1A' },
-  quickDates: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  quickButton: { borderWidth: 1, borderColor: '#BFC8C9', backgroundColor: COLORS.chip, borderRadius: 99, paddingHorizontal: 13, paddingVertical: 4 },
-  calendarButton: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  quickDates: { flexDirection: 'row', gap: 4 },
+  quickButton: {
+    flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#BFC8C9',
+    backgroundColor: COLORS.chip, borderRadius: 99, paddingHorizontal: 4, paddingVertical: 5,
+  },
+  calendarButton: { flex: 1.6, flexDirection: 'row', gap: 4 },
   activeDate: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.background, borderWidth: 1, borderColor: '#BFC8C9', borderRadius: 16, paddingHorizontal: 8, paddingVertical: 4 },
   plannedDate: { backgroundColor: '#D6E3E6', borderColor: COLORS.faint },
   selected: { borderColor: COLORS.ink, backgroundColor: COLORS.ink },

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Input, Notice, Txt, styles } from './Ui';
 import { useAuth } from '../context/AuthContext';
 import { useTravel } from '../context/TravelContext';
+import { COLORS } from '../theme/colors';
 
 export default function LocationPicker({ onClose, onSelect = onClose }) {
   const { locate, chooseCity, locationBusy, locationError } = useTravel();
@@ -38,7 +39,8 @@ export default function LocationPicker({ onClose, onSelect = onClose }) {
         {locationError ? <Txt>{locationError}</Txt> : null}
         <Button title="Gunakan lokasi saat ini" icon="find" variant="secondary" busy={locationBusy}
           onPress={async () => { if (await locate()) onSelect(); }} />
-        <Input label="Cari lokasi" placeholder="Contoh: Bandung atau Soreang" value={query} onChangeText={setQuery} onSubmitEditing={search} returnKeyType="search" />
+        <Txt size={12} color={COLORS.muted}>Pencarian lokasi mencakup Kota Bandung dan Kabupaten Bandung.</Txt>
+        <Input label="Cari lokasi" accessibilityLabel="Nama lokasi" value={query} onChangeText={setQuery} onSubmitEditing={search} returnKeyType="search" />
         <Button title="Cari Lokasi" busy={searching} onPress={search} />
         <Notice message={current?.error || (current?.results?.length === 0 ? 'Lokasi tidak ditemukan di Kota Bandung atau Kabupaten Bandung.' : null)} />
         {current?.results?.map((city, index) => <Button key={city.lat + ':' + city.lng + ':' + index} variant="secondary"

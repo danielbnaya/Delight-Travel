@@ -92,6 +92,7 @@ export default function ExploreScreen({ navigation }) {
     photoStatus = photos.loading ? 'Mencari foto destinasi…' : photos.error || 'Foto destinasi belum tersedia.';
   }
   const choosingCategory = filter !== 'all' && !category.error && !categoryResult;
+  const destinationsUnavailable = filter === 'all' && data?.meta?.degraded_sources?.includes('overpass');
   const weather = hourly.data?.coordinates?.lat === coordinates?.lat &&
     hourly.data?.coordinates?.lng === coordinates?.lng
     ? { ...data?.weather, ...hourly.data?.weather } : data?.weather;
@@ -118,7 +119,7 @@ export default function ExploreScreen({ navigation }) {
     <Sheet style={{ paddingTop: 16, gap: draft ? 16 : 24 }}>
       {!coordinates ? <>
         <Notice loading={locationBusy} message={locationError} />
-        {!locationBusy ? <Button title="Cari nama kota" onPress={() => setPicker(true)} /> : null}
+        <Button title="Cari nama kota" onPress={() => setPicker(true)} />
       </> : <>
         {locationData ? <VisitSchedule date={date} period={period} draft={draft} availableDates={availableDates}
           onSelect={selectSchedule}
@@ -128,6 +129,7 @@ export default function ExploreScreen({ navigation }) {
           <ForecastCard compact forecast={previewForecast} date={draft} period={period} loading={preview.loading} />
           <Notice message={preview.error} retry={preview.refresh} />
         </> : <>
+          {!locationData && dashboard.loading ? <Txt color={COLORS.muted}>Memuat cuaca dan rekomendasi destinasi…</Txt> : null}
           <Notice loading={!data && !locationData && dashboard.loading} message={dashboard.error} retry={dashboard.refresh} />
           {date && locationData ? <ForecastCard forecast={forecast} date={date} period={period}
             loading={dashboard.loading || !data && !dashboard.error} onPeriod={value => selectSchedule(date, value)} /> : null}
@@ -140,12 +142,15 @@ export default function ExploreScreen({ navigation }) {
             <View style={{ gap: 12 }}>
               <View style={styles.between}>
                 <Txt kind="subheading" size={22} style={{ flex: 1, lineHeight: 28 }}>{'Rekomendasi untuk\n' + heading}</Txt>
-                {locationData.total_nearby != null ? <Txt kind="mono" size={11}>{locationData.total_nearby} titik OSM</Txt> : null}
+                {locationData.total_nearby != null && !locationData.meta?.degraded_sources?.includes('overpass')
+                  ? <Txt kind="mono" size={11}>{locationData.total_nearby} titik OSM</Txt> : null}
               </View>
               {data?.meta?.stale ? <Txt size={12} color={COLORS.muted}>Menampilkan data destinasi dari cache.</Txt> : null}
               {filter !== 'all' ? <Notice loading={choosingCategory} message={category.error} retry={category.refresh} /> : null}
               {filter === 'all' && !data && !dashboard.error ? <Notice loading /> : null}
-              {data && !places.length && !choosingCategory && (filter === 'all' || !category.error)
+              {destinationsUnavailable ? <Notice loading={dashboard.loading}
+                message="Data destinasi dari OpenStreetMap belum bisa dimuat." retry={dashboard.refresh} /> : null}
+              {data && !destinationsUnavailable && !places.length && !choosingCategory && (filter === 'all' || !category.error)
                 ? <Txt>Belum ada rekomendasi untuk pilihan ini.</Txt> : null}
               {places.map((place, index) => {
                 const isExpanded = expandedId === place.id;

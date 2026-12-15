@@ -18,6 +18,7 @@ const testDataDir = mkdtempSync(join(tmpdir(), 'dt-pipeline-'));
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'pipeline-test-secret';
 process.env.PORT = process.env.PORT || '3012';
 process.env.DATA_DIR = testDataDir;
+process.env.OVERPASS_ENDPOINTS = 'https://overpass-first.test/interpreter,https://overpass-second.test/interpreter';
 process.on('exit', () => {
   require('../src/db').close();
   rmSync(testDataDir, { recursive: true, force: true });
@@ -199,6 +200,7 @@ function weatherFixture({ wet = false, temp = 26 } = {}) {
 /* ====================== STUB GLOBAL FETCH ====================== */
 
 let WET = false;
+let overpassMode = null;
 const callLog = [];
 
 const realFetch = global.fetch;
@@ -213,6 +215,13 @@ global.fetch = async (url, opts = {}) => {
     });
 
   if (u.includes('overpass') || u.includes('/interpreter')) {
+    if (overpassMode === 'timeout-then-data' && u.includes('overpass-first.test')) {
+      return json({ elements: [], remark: 'runtime error: Query timed out' });
+    }
+    if (overpassMode === 'empty-then-error') {
+      if (u.includes('overpass-first.test')) return json({ elements: [] });
+      return new Response(null, { status: 503 });
+    }
     // Query detail berbentuk "way(2002);" — stub harus menghormati id yang diminta,
     // bukan mengembalikan seluruh fixture, supaya test detail/plan akurat.
     const ql = decodeURIComponent(String(opts.body || '')).replace(/\+/g, ' ');
@@ -385,7 +394,58 @@ function assert(cond, msg) {
     return `${r.places.length} destinasi dalam 2km (vs ${places.length} dalam 5km)`;
   });
 
+  await t('pencarian mempertahankan semua opsi radius dan memfilter jarak sebelum pembulatan', async () => {
+    const additional = [
+      { type: 'node', id: 9301, lat: -6.95, lon: ORIGIN.lng, tags: { leisure: 'park', name: 'Taman uji 6,5 km' } },
+      { type: 'node', id: 9302, lat: -7.02, lon: ORIGIN.lng, tags: { natural: 'waterfall', name: 'Curug uji 14 km' } },
+      // 2000,25 m akan dibulatkan menjadi 2000 m jika jarak dibulatkan sebelum disaring.
+      { type: 'node', id: 9303, lat: ORIGIN.lat - 2000.25 * 180 / (Math.PI * 6371000),
+        lon: ORIGIN.lng, tags: { leisure: 'park', name: 'Di luar dua kilometer' } },
+    ];
+    OVERPASS_FIXTURE.elements.push(...additional);
+    const origin = { lat: ORIGIN.lat + 0.01, lng: ORIGIN.lng };
+    try {
+      for (const radiusM of [2000, 5000, 10000, 20000]) {
+        const r = await overpass.findNearby({ ...origin, radiusM });
+        const ids = new Set(r.places.map(place => place.id));
+        assert(r.places.every(place => place.distance_m <= radiusM), 'hasil melampaui radius');
+        assert(ids.has('n5005') === (radiusM >= 5000), 'hasil radius 5 km salah');
+        assert(ids.has('n9301') === (radiusM >= 10000), 'hasil radius 10 km salah');
+        assert(ids.has('n9302') === (radiusM >= 20000), 'hasil radius 20 km salah');
+      }
+      const edge = await overpass.findNearby({ ...ORIGIN, radiusM: 2000.1 });
+      assert(!edge.places.some(place => place.id === 'n9303'), 'tempat di luar radius lolos karena jarak dibulatkan');
+    } finally {
+      OVERPASS_FIXTURE.elements.splice(-additional.length);
+    }
+  });
+
   console.log(C.d('\n--- Cache ---'));
+
+  await t('permintaan grid dan radius yang sama memakai satu kueri Overpass', async () => {
+    const numCalls = () => callLog.filter(url => url.includes('overpass')).length;
+    const before = numCalls();
+    const request = { ...ORIGIN, radiusM: 19000 };
+    const [first, second] = await Promise.all([overpass.findNearby(request), overpass.findNearby(request)]);
+    assert(first.places.length > 0 && first.places.length === second.places.length, 'hasil serentak berbeda');
+    assert(numCalls() - before === 1, 'permintaan serentak mengulang kueri luar');
+  });
+
+  await t('cache destinasi positif tetap tampil ketika penyegaran Overpass gagal', async () => {
+    const request = { ...ORIGIN, radiusM: 19000 };
+    const db = require('../src/db');
+    db.prepare("UPDATE api_cache SET expires_at = 0 WHERE key = 'overpass:v3:-6.89,107.61:r19000'").run();
+    overpassMode = 'empty-then-error';
+    try {
+      const r = await overpass.findNearby(request);
+      assert(r.stale && r.places.length > 0, 'cache lama tidak dikembalikan');
+      await new Promise(resolve => setImmediate(resolve));
+      const row = db.prepare("SELECT expires_at FROM api_cache WHERE key = 'overpass:v3:-6.89,107.61:r19000'").get();
+      assert(row?.expires_at === 0, 'cache lama hilang atau tertimpa ketika penyegaran gagal');
+    } finally {
+      overpassMode = null;
+    }
+  });
 
   await t('panggilan kedua dilayani cache', async () => {
     const before = callLog.filter((u) => u.includes('overpass')).length;
@@ -673,6 +733,22 @@ function assert(cond, msg) {
     assert(r.body.recommendations.length > 0, 'rekomendasi kosong');
     assert(r.body.meta.degraded_sources.length === 0, 'ada sumber degraded padahal fixture OK');
     return `${r.body.location.label}, ${r.body.weather.temperature_c}°C, ${r.body.total_nearby} destinasi, ${r.body.recommendations.length} rekomendasi`;
+  });
+
+  await t('dashboard mencoba mirror berikutnya dan membedakan hasil kosong dari kegagalan Overpass', async () => {
+    const path = `/api/recommendations/dashboard?lat=${ORIGIN.lat}&lng=${ORIGIN.lng}`;
+    try {
+      overpassMode = 'timeout-then-data';
+      const recovered = await hit(path + '&radius=11500');
+      assert(recovered.status === 200 && recovered.body.total_nearby > 0, 'mirror kedua gagal memulihkan hasil');
+      overpassMode = 'empty-then-error';
+      const unavailable = await hit(path + '&radius=12500');
+      assert(unavailable.status === 200 && unavailable.body.meta.degraded_sources.includes('overpass'),
+        'satu respons kosong dan satu galat ditampilkan sebagai hasil sukses');
+      assert(unavailable.body.radius_m === 12500, 'radius tidak boleh berubah ketika Overpass gagal');
+    } finally {
+      overpassMode = null;
+    }
   });
 
   await t('tanggal ke-16 dan periode mengubah skor cuaca di dashboard dan hasil kategori', async () => {
