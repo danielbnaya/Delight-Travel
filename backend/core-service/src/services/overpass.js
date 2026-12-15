@@ -210,7 +210,7 @@ async function loadNearby(key, query) {
  *
  * @returns {Promise<{places: Array, cached: boolean, stale?: boolean, fetched_at: string}>}
  */
-async function findNearby({ lat, lng, radiusM = 5000 }) {
+async function findNearbyLive({ lat, lng, radiusM = 5000 }) {
   // Cache key di-snap ke grid ~1.1 km, radius dibulatkan ke 500 m terdekat.
   const g = snapToGrid(lat, lng, 2);
   const rBucket = Math.ceil(radiusM / 500) * 500;
@@ -239,7 +239,7 @@ async function findNearby({ lat, lng, radiusM = 5000 }) {
 }
 
 /** Ambil detail satu POI berdasarkan place_id (n123 / w456 / r789). */
-async function getPlaceById(placeId) {
+async function getPlaceByIdLive(placeId) {
   const parsed = parsePlaceId(placeId);
   if (!parsed) {
     const e = new Error('Format place_id tidak valid (contoh: n123456)');
@@ -274,6 +274,61 @@ out center tags;`;
   // tags lengkap untuk halaman detail
   place.raw_tags = el.tags || {};
   return { place, cached: result.cached };
+}
+
+
+// ---------------------------------------------------------------------------
+// Jalur snapshot OSM (scripts/sync-osm.js → osmSnapshot.js).
+// Dicoba lebih dulu; Overpass live (findNearbyLive/getPlaceByIdLive) hanya
+// cadangan bila snapshot belum ada atau titik di luar cakupannya.
+// ---------------------------------------------------------------------------
+const snapshot = require('./osmSnapshot');
+
+async function findNearby(args) {
+  const { lat, lng, radiusM = 5000 } = args;
+  const raw = snapshot.queryElements(lat, lng, radiusM);
+  if (!raw) return findNearbyLive(args);
+
+  const seenEl = new Set();
+  const seenName = new Set();
+  const places = [];
+  for (const el of raw) {
+    const k = `${el.type}/${el.id}`;
+    if (seenEl.has(k)) continue;
+    seenEl.add(k);
+    const p = toPlace(el, lat, lng, radiusM);
+    if (!p) continue;
+    if (typeof isInServiceArea === 'function' && !isInServiceArea(p.lat, p.lng)) continue;
+    // OSM sering punya node & way untuk objek yang sama: satu per nama+kategori
+    const nameKey = `${p.name}|${p.category}`;
+    if (seenName.has(nameKey)) continue;
+    seenName.add(nameKey);
+    places.push(p);
+  }
+  places.sort((a, b) => a.distance_m - b.distance_m);
+
+  const info = snapshot.info();
+  return {
+    places,
+    cached: true,
+    stale: Boolean(info.stale),
+    fetched_at: info.synced_at || new Date().toISOString(),
+    source: 'osm_snapshot',
+  };
+}
+
+async function getPlaceById(placeId) {
+  const el = snapshot.getElement(placeId);
+  if (el) {
+    const coords = elementCoords(el);
+    const place = toPlace(el, coords?.lat ?? 0, coords?.lng ?? 0);
+    if (place) {
+      delete place.distance_m;
+      place.raw_tags = el.tags || {};
+      return { place, cached: true };
+    }
+  }
+  return getPlaceByIdLive(placeId);
 }
 
 module.exports = {
