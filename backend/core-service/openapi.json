@@ -1906,6 +1906,12 @@
                     "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
                     "example": "09:30"
                   },
+                  "planned_arrival_time": {
+                    "type": ["string", "null"],
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                    "description": "Target jam tiba di destinasi dalam WIB.",
+                    "example": "18:30"
+                  },
                   "planned_period": {
                     "$ref": "#/components/schemas/VisitPeriod",
                     "default": "all"
@@ -1986,6 +1992,11 @@
                     "type": "string",
                     "nullable": true,
                     "description": "Jam berangkat dalam format HH:MM. Kirim null untuk mengosongkan jam."
+                  },
+                  "planned_arrival_time": {
+                    "type": ["string", "null"],
+                    "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                    "description": "Target jam tiba dalam WIB. Kirim null untuk mengosongkannya."
                   },
                   "planned_period": {
                     "$ref": "#/components/schemas/VisitPeriod"
@@ -3231,6 +3242,11 @@
               { "type": "null" }
             ]
           },
+          "hourly": {
+            "type": "array",
+            "description": "Prakiraan per jam dalam tanggal dan periode terpilih, tersedia pada /context/weather.",
+            "items": { "$ref": "#/components/schemas/HourlyForecast" }
+          },
           "best_window": { "$ref": "#/components/schemas/BestWindow" },
           "advisory": { "$ref": "#/components/schemas/Advisory" }
         }
@@ -3496,6 +3512,10 @@
               "null"
             ]
           },
+          "planned_arrival_time": {
+            "type": ["string", "null"],
+            "description": "Target jam tiba di destinasi dalam format HH:MM (WIB)."
+          },
           "planned_period": {
             "$ref": "#/components/schemas/VisitPeriod"
           },
@@ -3539,6 +3559,7 @@
                         "type": "object",
                         "properties": {
                           "period": { "$ref": "#/components/schemas/VisitPeriod" },
+                          "time": { "type": "string", "description": "Waktu sampel per jam dalam format ISO 8601 lokal (WIB)." },
                           "temperature_c": { "type": ["number", "null"] }
                         }
                       }

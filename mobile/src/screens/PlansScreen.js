@@ -1,35 +1,87 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Attribution, Button, Chips, Header, Icon, IconButton, Notice, Sheet, Tag, Txt, report, styles } from '../components/Ui';
+import { VisitBusSummary } from '../components/BusAccessCard';
 import { Photo, placeSetting } from '../components/Destinations';
 import PhotoCredit from '../components/PhotoCredit';
+import { VisitWeatherNote } from '../components/Weather';
 import { useAuth } from '../context/AuthContext';
 import { useTravel } from '../context/TravelContext';
 import useResource from '../hooks/useResource';
 import useVisitPhoto from '../hooks/useVisitPhoto';
+import { busStops, visitBusArrivals } from '../services/PartnerMobility';
 import { COLORS } from '../theme/colors';
 import { categories, distance, localDate, shortDate, weekDay } from '../utils/format';
-import { forecastDate, periodLabel, temperatureLabel } from '../utils/forecast';
-import { metersBetween, validPoint } from '../utils/mobility';
+import { forecastDate, periodLabel, temperatureLabel, visitWeatherNote } from '../utils/forecast';
+import { directBusRoute, metersBetween, validPoint } from '../utils/mobility';
 
 const tabs = [['all', 'Semua'], ['today', 'Hari Ini'], ['week', 'Minggu Ini']];
 const statuses = { planned: 'Direncanakan', done: 'Selesai', cancelled: 'Dibatalkan' };
 
 export default function PlansScreen({ navigation }) {
-  const { useApi } = useAuth();
+  const { useApi, session } = useAuth();
   const { coordinates, saved, planRevision, refreshPlans } = useTravel();
   const focused = useIsFocused();
   const [filter, setFilter] = useState('all');
   const [pending, setPending] = useState(null);
+  const [today, setToday] = useState(() => forecastDate());
   const load = useCallback(signal => useApi('/plans/outlook', { signal }), [useApi]);
   const loadAll = useCallback(signal => useApi('/plans', { signal }), [useApi]);
   const plans = useResource(loadAll);
   const outlook = useResource(load);
+  const tomorrow = forecastDate(1);
+  const weekEnd = forecastDate((7 - localDate(today).getDay()) % 7);
+  const forecasts = new Map((outlook.data?.plans || []).map(plan => [plan.id, plan]));
+  const savedById = useMemo(() => new Map((saved.data?.saved || []).map(place => [place.place_id, place])), [saved.data]);
+  const items = useMemo(() => (plans.data?.plans || [])
+    .filter(plan => filter === 'all' || (filter === 'today' ? plan.planned_date === today
+      : plan.planned_date >= today && plan.planned_date <= weekEnd))
+    .sort((a, b) => a.planned_date.localeCompare(b.planned_date) ||
+      (a.planned_arrival_time || a.planned_time || '').localeCompare(b.planned_arrival_time || b.planned_time || ''))
+    .map(plan => {
+      const bookmark = savedById.get(plan.place_id);
+      const place = { ...bookmark, id: plan.place_id, name: plan.place_name || 'Destinasi ' + plan.place_id,
+        lat: plan.lat ?? bookmark?.lat, lng: plan.lng ?? bookmark?.lng, category: plan.place_category || bookmark?.category };
+      return { plan, place, showBus: plan.planned_date === today && plan.status === 'planned' };
+    }), [filter, plans.data, savedById, today, weekEnd]);
+
+  const busVisits = useMemo(() => items.filter(({ showBus, place }) => showBus && validPoint(place.lat, place.lng)), [items]);
+  const canLoadStops = focused && busVisits.length > 0 && validPoint(coordinates?.lat, coordinates?.lng);
+  const loadStops = useCallback(signal => canLoadStops ? busStops(signal) : null, [canLoadStops]);
+  const stops = useResource(loadStops);
+  const journeys = useMemo(() => {
+    const matches = new Map();
+    if (canLoadStops && stops.data) {
+      for (const { plan, place } of busVisits) {
+        const journey = directBusRoute(stops.data, coordinates, place);
+        if (journey) matches.set(plan.id, journey);
+      }
+    }
+    return matches;
+  }, [busVisits, canLoadStops, coordinates, stops.data]);
+  const token = session?.token;
+  const loadArrivals = useCallback(signal => visitBusArrivals(journeys, token, signal), [journeys, token]);
+  const arrivals = useResource(loadArrivals);
+  const live = arrivals.data?.journeys === journeys && !arrivals.error ? arrivals.data : null;
+  const hasJourneys = Boolean(token && journeys.size);
+
+  useEffect(() => {
+    if (!focused) return undefined;
+    setToday(forecastDate());
+    const timer = setInterval(() => {
+      setToday(forecastDate());
+      if (hasJourneys) arrivals.refresh();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [arrivals.refresh, focused, hasJourneys]);
+
   const refresh = useCallback(() => {
     plans.refresh();
     outlook.refresh();
-  }, [plans.refresh, outlook.refresh]);
+    if (canLoadStops) stops.refresh();
+    if (hasJourneys) arrivals.refresh();
+  }, [arrivals.refresh, canLoadStops, hasJourneys, plans.refresh, outlook.refresh, stops.refresh]);
 
   const seenRevision = useRef(planRevision);
   const wasFocused = useRef(focused);
@@ -42,16 +94,7 @@ export default function PlansScreen({ navigation }) {
     }
   }, [focused, planRevision, refresh]);
 
-  const today = forecastDate();
-  const tomorrow = forecastDate(1);
-  const weekEnd = forecastDate((7 - localDate(today).getDay()) % 7);
-  const forecasts = new Map((outlook.data?.plans || []).map(plan => [plan.id, plan]));
   const savedPlaces = saved.data?.saved || [];
-  const savedById = new Map(savedPlaces.map(place => [place.place_id, place]));
-  const items = (plans.data?.plans || [])
-    .filter(plan => filter === 'all' || (filter === 'today' ? plan.planned_date === today
-      : plan.planned_date >= today && plan.planned_date <= weekEnd))
-    .sort((a, b) => a.planned_date.localeCompare(b.planned_date) || (a.planned_time || '').localeCompare(b.planned_time || ''));
 
   async function change(id, method, body) {
     setPending(id);
@@ -78,17 +121,16 @@ export default function PlansScreen({ navigation }) {
         <Notice loading={!plans.data && plans.loading} message={plans.error} retry={plans.refresh} />
         {outlook.error ? <Notice message="Prakiraan untuk rencana belum tersedia." retry={outlook.refresh} /> : null}
         {!plans.loading && !plans.error && !items.length ? <Txt>Belum ada rencana untuk pilihan ini.</Txt> : null}
-        {items.map((plan, index) => {
-          const name = plan.place_name || 'Destinasi ' + plan.place_id;
-          const bookmark = savedById.get(plan.place_id);
-          const place = { ...bookmark, id: plan.place_id, name, lat: plan.lat ?? bookmark?.lat, lng: plan.lng ?? bookmark?.lng,
-            category: plan.place_category || bookmark?.category };
+        {items.map(({ plan, place, showBus }, index) => {
           const dayLabel = plan.planned_date === today ? 'Hari ini' : plan.planned_date === tomorrow ? 'Besok' : weekDay(plan.planned_date);
           return <VisitCard key={plan.id} plan={plan} place={place} outlook={forecasts.get(plan.id)} dayLabel={dayLabel}
+            busSummary={showBus ? <VisitBusSummary origin={coordinates} destination={place} journey={journeys.get(plan.id)}
+              stops={stops} arrival={live?.arrivals.get(plan.id)} calculatedAt={live?.calculatedAt}
+              arrivalPending={hasJourneys && arrivals.loading} /> : null}
             alternate={index % 2 === 1} disabled={pending !== null}
             onReschedule={() => navigation.navigate('PlanForm', { place, plan })}
             onComplete={() => change(plan.id, 'PATCH', { status: 'done' })}
-            onDelete={() => Alert.alert('Hapus rencana?', name, [
+            onDelete={() => Alert.alert('Hapus rencana?', place.name, [
               { text: 'Batal', style: 'cancel' },
               { text: 'Hapus', style: 'destructive', onPress: () => change(plan.id, 'DELETE') },
             ])} />;
@@ -121,13 +163,15 @@ export default function PlansScreen({ navigation }) {
   </ScrollView>;
 }
 
-function VisitCard({ plan, place, outlook, dayLabel, alternate, disabled, onReschedule, onComplete, onDelete }) {
+function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disabled, onReschedule, onComplete, onDelete }) {
   const { photos, placeholder } = useVisitPhoto(place);
   const period = plan.planned_period || 'all';
+  const arrival = plan.planned_arrival_time;
   const sameSchedule = outlook?.planned_date === plan.planned_date && (outlook.planned_period || 'all') === period &&
-    outlook.planned_time === plan.planned_time && plan.status === 'planned';
+    outlook.planned_time === plan.planned_time && outlook.planned_arrival_time === arrival && plan.status === 'planned';
   const forecast = sameSchedule ? outlook.forecast : null;
-  const alert = sameSchedule ? outlook.alert : null;
+  const autoNote = forecast?.time ? visitWeatherNote(forecast, place) : null;
+  const alert = sameSchedule && !arrival ? outlook.alert : null;
   const category = categories[place.category]?.[1];
   const setting = placeSetting(place)?.split(' · ')[0];
   const chance = forecast?.precipitation_probability_max;
@@ -138,7 +182,7 @@ function VisitCard({ plan, place, outlook, dayLabel, alternate, disabled, onResc
     <View style={local.visitHeader}>
       <Photo sources={photos.map(photo => photo.source)} placeholder={placeholder} shade={false} style={local.thumbnail} />
       <View style={local.visitSummary}>
-        <Txt kind="mono" size={12} color={COLORS.blue}>{dayLabel}, {shortDate(plan.planned_date)} · {periodName}</Txt>
+        <Txt kind="mono" size={12} color={COLORS.blue}>{dayLabel}, {shortDate(plan.planned_date)}{arrival ? '' : ` · ${periodName}`}</Txt>
         <Txt kind="subheading" size={16}>{place.name}</Txt>
         {category ? <Txt size={12} color="#334959">{[category, setting].filter(Boolean).join(' · ')}</Txt> : null}
       </View>
@@ -147,13 +191,13 @@ function VisitCard({ plan, place, outlook, dayLabel, alternate, disabled, onResc
     {photos[0] ? <PhotoCredit photo={photos[0]} /> : null}
     <View style={local.visitDetails}>
       <View style={{ flex: 1 }}>
-        <Txt kind="strong" color="#334959" size={12}>Jam Berangkat</Txt>
-        <Txt kind="mono" size={12}>{plan.planned_time ? `${plan.planned_time.slice(0, 5)} WIB` : 'Belum diatur'}</Txt>
+        <Txt kind="strong" color="#334959" size={12}>{arrival ? 'Jam Kunjungan' : 'Jam Berangkat'}</Txt>
+        <Txt kind="mono" size={12}>{(arrival || plan.planned_time) ? `${(arrival || plan.planned_time).slice(0, 5)} WIB` : 'Belum diatur'}</Txt>
       </View>
       <View style={{ flex: 1 }}>
-        <Txt kind="strong" color="#334959" size={12}>{period === 'all' ? 'Cuaca Harian' : `Cuaca ${periodName}`}</Txt>
+        <Txt kind="strong" color="#334959" size={12}>{arrival ? 'Cuaca Saat Tiba' : period === 'all' ? 'Cuaca Harian' : `Cuaca ${periodName}`}</Txt>
         <Txt kind="mono" size={12}>
-          {forecast ? [temperatureLabel(forecast, period === 'all'), condition].filter(Boolean).join(' · ') : '—'}
+          {forecast ? [temperatureLabel(forecast, !arrival && period === 'all'), condition].filter(Boolean).join(' · ') : '—'}
         </Txt>
       </View>
     </View>
@@ -163,7 +207,12 @@ function VisitCard({ plan, place, outlook, dayLabel, alternate, disabled, onResc
         {alert.level === 'warn' ? 'Peringatan hujan: ' : ''}{alert.message}
       </Txt>
     </View> : null}
-    {plan.note ? <Txt size={12} color="#334959" style={{ lineHeight: 18 }}>Catatan: {plan.note}</Txt> : null}
+    <VisitWeatherNote message={autoNote} />
+    {busSummary}
+    {plan.note ? <View style={{ gap: 4 }}>
+      <Txt kind="strong" size={12} color="#334959">Catatan Pribadi</Txt>
+      <Txt size={13}>{plan.note}</Txt>
+    </View> : null}
     <View style={[styles.between, local.visitActions]}>
       <Button compact variant="secondary" icon="visitReschedule" title="Geser Tanggal" disabled={disabled}
         style={local.reschedule} onPress={onReschedule} />

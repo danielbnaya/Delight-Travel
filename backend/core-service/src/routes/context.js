@@ -71,9 +71,9 @@ function advisory(weather) {
   return { level: 'ok', message: 'Cuaca mendukung untuk jalan-jalan.' };
 }
 
-function forecastContext(result, selection) {
+function forecastContext(result, selection, { includeHourly = false } = {}) {
   if (!selection) return null;
-  const { weather, bestTimeCandidates } = weatherSvc.visitForecast(result, selection);
+  const { weather, hours, bestTimeCandidates } = weatherSvc.visitForecast(result, selection);
   const chance = weather?.precipitation_probability_max;
   const summary = chance == null ? null : chance >= 60
     ? `Peluang hujan hingga ${chance}% pada periode ini. Pertimbangkan destinasi indoor.`
@@ -83,6 +83,10 @@ function forecastContext(result, selection) {
   return {
     ...selection,
     weather,
+    ...(includeHourly && { hourly: hours
+      .filter(hour => hour.condition || Number.isFinite(hour.temperature_c) || Number.isFinite(hour.precipitation_probability))
+      .map(({ time, condition, temperature_c, precipitation_probability }) =>
+        ({ time, condition, temperature_c, precipitation_probability })) }),
     best_window: bestWindow(bestTimeCandidates),
     advisory: summary ? { level: chance >= 60 ? 'warn' : 'info', message: summary } : null,
   };
@@ -164,7 +168,7 @@ router.get('/weather', partnerAccess('context:read'), rateLimit(), async (req, r
     const selection = weatherSvc.parseForecastSelection(req.query);
     const result = await weatherSvc.getWeather(lat, lng);
     const { weather, cached } = result;
-    const forecast = forecastContext(result, selection);
+    const forecast = forecastContext(result, selection, { includeHourly: true });
     res.json({
       coordinates: { lat, lng },
       weather,

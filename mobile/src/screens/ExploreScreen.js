@@ -93,9 +93,10 @@ export default function ExploreScreen({ navigation }) {
   }
   const choosingCategory = filter !== 'all' && !category.error && !categoryResult;
   const destinationsUnavailable = filter === 'all' && data?.meta?.degraded_sources?.includes('overpass');
-  const weather = hourly.data?.coordinates?.lat === coordinates?.lat &&
+  const weatherFallback = hourly.data?.coordinates?.lat === coordinates?.lat &&
     hourly.data?.coordinates?.lng === coordinates?.lng
-    ? { ...data?.weather, ...hourly.data?.weather } : data?.weather;
+    ? hourly.data : null;
+  const weather = weatherFallback ? { ...data?.weather, ...weatherFallback.weather } : data?.weather;
   const heading = scheduleLabel(date) + (date && period !== 'all' ? ` ${periodLabel(period)}` : '');
 
   function selectSchedule(nextDate, nextPeriod = 'all') {
@@ -133,7 +134,8 @@ export default function ExploreScreen({ navigation }) {
           <Notice loading={!data && !locationData && dashboard.loading} message={dashboard.error} retry={dashboard.refresh} />
           {date && locationData ? <ForecastCard forecast={forecast} date={date} period={period}
             loading={dashboard.loading || !data && !dashboard.error} onPeriod={value => selectSchedule(date, value)} /> : null}
-          {!date && data ? <WeatherCard weather={weather} advisory={data.advisory} best={data.best_window_6h} radius={data.radius_m || radius} /> : null}
+          {!date && data ? <WeatherCard weather={weather} advisory={data.advisory}
+            best={weatherFallback?.best_window_6h ?? data.best_window_6h} radius={data.radius_m || radius} /> : null}
           {locationData ? <>
             <Chips items={categoryItems} value={filter} onChange={value => {
               if (value !== filter) setExpanded(null);

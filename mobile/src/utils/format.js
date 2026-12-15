@@ -6,6 +6,12 @@ export const categories = {
   belanja: ['Belanja', 'Belanja & Kriya', 'bag-handle-outline'],
 };
 
+export function placeExposure(place) {
+  if (place.category === 'alam') return 'outdoor';
+  if (place.category === 'hiburan' || /gedung sate.*taman/i.test(place.name || '')) return 'semi-outdoor';
+  return place.category ? 'indoor' : null;
+}
+
 export function distance(meters) {
   return Number.isFinite(meters) ? (meters / 1000).toFixed(1) + ' km' : null;
 }

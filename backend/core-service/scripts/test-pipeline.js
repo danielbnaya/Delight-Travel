@@ -773,6 +773,15 @@ function assert(cond, msg) {
     const selected = await hit(`/api/context/weather?${point}&date=${dates[1]}&period=afternoon`);
     assert(selected.status === 200 && selected.body.forecast.period === 'afternoon', 'periode detail salah');
     assert(selected.body.forecast.best_window.time.startsWith(dates[1] + 'T16:'), 'jam optimal berada di luar periode');
+    const target = dates[1];
+    const afternoon = selected.body.forecast.hourly;
+    assert(afternoon.map(hour => hour.time).join(',') === ['16:00', '17:00', '18:00']
+      .map(time => target + 'T' + time).join(','), 'baris jam di luar periode Sore');
+    assert(afternoon.every(hour => hour.condition === 'Hujan sedang' && hour.temperature_c === 26 &&
+      hour.precipitation_probability === 85), 'rincian cuaca per jam salah');
+    const allDay = await hit(`/api/context/weather?${point}&date=${dates[15]}&period=all`);
+    assert(allDay.body.forecast.hourly.length === 24 &&
+      allDay.body.forecast.hourly.at(-1).time === dates[15] + 'T23:00', 'prakiraan seharian pada hari ke-16 tidak lengkap');
     const outside = new Date(Date.parse(dates[15]) + 86400000).toISOString().slice(0, 10);
     for (const invalid of [`date=${outside}`, 'period=morning', `date=${dates[1]}&period=bad`]) {
       const rejected = await hit(`/api/context/weather?${point}&${invalid}`);
@@ -876,6 +885,34 @@ function assert(cond, msg) {
 
     const invalid = await hit(`/api/plans/${plan.id}`, { method: 'PATCH', headers, body: { planned_period: 'night' } });
     assert(invalid.status === 400 && invalid.body.error === 'invalid_period', 'periode yang tidak dikenal diterima');
+  });
+
+  await t('jam tiba tersimpan terpisah dan outlook mengikuti jam yang dipilih', async () => {
+    const headers = { Authorization: `Bearer ${tok}` };
+    const planned_date = weatherFixture().daily.time[15];
+    const body = { place_id: 'n1001', planned_date, planned_arrival_time: '20:30' };
+    const created = await hit('/api/plans', { method: 'POST', headers, body });
+    const plan = created.body.plan;
+    assert(created.status === 201 && plan.planned_arrival_time === '20:30' && plan.planned_time === null,
+      'jam tiba tidak tersimpan terpisah dari jam berangkat');
+
+    const outlook = async () => {
+      const result = await hit('/api/plans/outlook', { headers });
+      return result.body.plans.find(item => item.id === plan.id);
+    };
+    const evening = await outlook();
+    assert(evening.forecast?.time === `${planned_date}T20:00` && evening.alert?.message.includes('20:30'),
+      'prakiraan malam tidak mengikuti jam tiba');
+    const path = `/api/plans/${plan.id}`;
+    const invalid = await hit(path, { method: 'PATCH', headers, body: { planned_arrival_time: '24:00' } });
+    assert(invalid.status === 400 && invalid.body.error === 'invalid_arrival_time', 'jam di luar rentang diterima');
+    const patch = await hit(path, { method: 'PATCH', headers, body: { planned_arrival_time: '13:45' } });
+    assert(patch.status === 200 && patch.body.plan.planned_arrival_time === '13:45', 'jam tiba tidak diperbarui');
+    const midday = await outlook();
+    assert(midday.forecast?.time === `${planned_date}T13:00` && midday.forecast.precipitation_probability_max === 10 &&
+      midday.alert === null, 'outlook masih memakai prakiraan lama atau prakiraan harian');
+    const completed = await hit(path, { method: 'PATCH', headers, body: { status: 'done' } });
+    assert(completed.body.plan.planned_arrival_time === '13:45', 'perubahan status menghapus jam tiba');
   });
 
   await t('rencana + outlook cuaca menghasilkan peringatan', async () => {

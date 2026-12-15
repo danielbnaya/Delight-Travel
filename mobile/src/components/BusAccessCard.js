@@ -41,6 +41,37 @@ export default function BusAccessCard({ origin, destination, showLive = true }) 
   </View>;
 }
 
+export function VisitBusSummary({ origin, destination, journey, stops, arrival, calculatedAt, arrivalPending }) {
+  const arrivalTime = arrival ? calculatedAt + arrival.eta_minutes * 60000 : null;
+  const expected = arrivalTime === null ? null : wibParts(arrivalTime);
+  const minutes = expected ? Math.max(0, Math.ceil((arrivalTime - Date.now()) / 60000)) : null;
+  let status = null;
+  if (!validPoint(origin?.lat, origin?.lng)) status = 'Pilih lokasi asal di Jelajah untuk mencari halte naik.';
+  else if (!validPoint(destination.lat, destination.lng)) status = 'Lokasi destinasi belum tersedia.';
+  else if (!journey) {
+    status = stops.loading ? 'Mencari rute dan halte…'
+      : stops.error ? 'Rute Bis.In belum dapat dimuat.' : 'Belum ada rute langsung dengan halte terdekat.';
+  }
+
+  return <View style={[styles.panel, local.summary]}>
+    <View style={local.heading}>
+      <Icon name="busAccess" />
+      <Txt kind="strong" size={13} color={COLORS.blue}>Bis.In Hari Ini</Txt>
+    </View>
+    {status ? <Txt size={12} color={COLORS.navy}>{status}</Txt> : null}
+    {journey ? <>
+      <Txt size={12} kind="strong">{[journey.route.code ? `Koridor ${journey.route.code}` : null, journey.route.name].filter(Boolean).join(' · ')}</Txt>
+      <Txt size={12}>Naik di {journey.board.name} · {stopDistance(journey.board.fromOrigin)} dari lokasi asal</Txt>
+      <Txt size={12}>Turun di {journey.exit.name} · {stopDistance(journey.exit.fromDestination)} ke destinasi</Txt>
+      <Txt size={11} color={COLORS.muted}>Jarak garis lurus.</Txt>
+      <Txt size={12} kind="strong" color={COLORS.blue}>
+        {expected ? `Simulasi kedatangan di halte naik · ${minutes} menit (${expected.time} WIB)`
+          : arrivalPending ? 'Memuat estimasi kedatangan bus…' : 'Estimasi kedatangan bus belum tersedia.'}
+      </Txt>
+    </> : null}
+  </View>;
+}
+
 function LiveBusFeed({ journey }) {
   const focused = useIsFocused();
   const { session } = useAuth();
@@ -102,6 +133,7 @@ function RouteRow({ icon, label, value }) {
 
 const local = StyleSheet.create({
   panel: { padding: 16, gap: 12, borderColor: '#BFC8C9', borderTopLeftRadius: 24, borderTopRightRadius: 12, borderBottomLeftRadius: 12, borderBottomRightRadius: 24 },
+  summary: { padding: 12, gap: 4, backgroundColor: COLORS.chip },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 30, borderWidth: 1,
     borderColor: 'rgba(53,88,106,0.2)', backgroundColor: 'rgba(53,88,106,0.1)' },

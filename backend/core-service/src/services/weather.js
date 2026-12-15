@@ -112,7 +112,7 @@ function visitForecast(result, { date, period }) {
     return localHour >= 8 && localHour <= 18 && hour.time >= (result?.weather?.observed_at || '') &&
       (Number.isFinite(hour.precipitation_probability) || Number.isFinite(hour.temperature_c));
   });
-  return { weather, bestTimeCandidates };
+  return { weather, hours, bestTimeCandidates };
 }
 
 /**

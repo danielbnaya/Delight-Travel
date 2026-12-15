@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS visit_plans (
   lng           REAL,
   planned_date  TEXT NOT NULL,
   planned_time  TEXT,
+  planned_arrival_time TEXT,
   planned_period TEXT NOT NULL DEFAULT 'all' CHECK (planned_period IN ('all', 'morning', 'midday', 'afternoon')),
   note          TEXT,
   status        TEXT NOT NULL DEFAULT 'planned',
@@ -128,6 +129,7 @@ db.transaction(() => {
       CHECK (planned_period IN ('all', 'morning', 'midday', 'afternoon'))`);
   }
   if (!columns.has('place_category')) db.exec('ALTER TABLE visit_plans ADD COLUMN place_category TEXT');
+  if (!columns.has('planned_arrival_time')) db.exec('ALTER TABLE visit_plans ADD COLUMN planned_arrival_time TEXT');
 }).immediate();
 
 /** Kolom role (user/admin) ditambahkan di v2.1 untuk otorisasi per peran. */

@@ -3,26 +3,26 @@ import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Attribution, Button, Chip, Gradient, Header, Icon, Input, Sheet, Tag, Txt, styles } from '../components/Ui';
 import { Photo, placeSetting } from '../components/Destinations';
-import DepartureEstimate, { clockField } from '../components/DepartureEstimate';
+import DepartureEstimate from '../components/DepartureEstimate';
 import PhotoCredit from '../components/PhotoCredit';
+import { VisitWeatherNote } from '../components/Weather';
 import { useAuth } from '../context/AuthContext';
 import { useTravel } from '../context/TravelContext';
 import useResource from '../hooks/useResource';
 import useVisitPhoto from '../hooks/useVisitPhoto';
 import { categories, dateKey, distance, localDate, shortDate, weatherIcon, weekDay } from '../utils/format';
-import { forecastDate, matchesForecast, periodLabel, periods, scheduleLabel, temperatureLabel } from '../utils/forecast';
+import { forecastDate, matchesForecast, scheduleLabel, temperatureLabel, visitWeatherNote } from '../utils/forecast';
 import { COLORS } from '../theme/colors';
 
 const timeLabel = date => [date.getHours(), date.getMinutes()].map(part => String(part).padStart(2, '0')).join(':');
-const targetsByPeriod = { morning: '10:00', midday: '13:00', afternoon: '17:00' };
+const visitTimes = ['09:00', '11:00', '13:30', '15:30', '18:00', '20:00'];
 
 export default function PlanFormScreen({ navigation, route }) {
-  const { place, plan, visitDate, visitPeriod = 'all' } = route.params;
+  const { place, plan, visitDate } = route.params;
   const { useApi } = useAuth();
   const { coordinates, refreshPlans } = useTravel();
   const [date, setDate] = useState(plan?.planned_date || visitDate || forecastDate(1));
-  const [period, setPeriod] = useState(plan?.planned_period || visitPeriod);
-  const [time, setTime] = useState(plan?.planned_time?.slice(0, 5) || '');
+  const [time, setTime] = useState(plan?.planned_arrival_time || '');
   const [note, setNote] = useState(plan?.note || '');
   const [status, setStatus] = useState(plan?.status || 'planned');
   const [picker, setPicker] = useState(null);
@@ -30,65 +30,45 @@ export default function PlanFormScreen({ navigation, route }) {
   const [busy, setBusy] = useState(false);
   const [estimateAttempt, setEstimateAttempt] = useState(0);
   const [estimateOpen, setEstimateOpen] = useState(false);
-  const [manualTargetTime, setManualTargetTime] = useState(null);
-  const [estimatedTime, setEstimatedTime] = useState(null);
   const { lat, lng } = place;
   const destination = useMemo(() => ({ lat, lng }), [lat, lng]);
   const { photos, placeholder } = useVisitPhoto(place);
-  const targetTime = manualTargetTime ?? targetsByPeriod[period] ?? '11:00';
   const inForecast = date >= forecastDate() && date <= forecastDate(15);
-  const load = useCallback(signal => Number.isFinite(lat) && Number.isFinite(lng)
-    ? useApi('/context/weather', { query: { lat, lng, ...(inForecast && { date, period }) }, signal })
-    : null, [lat, lng, useApi, inForecast, date, period]);
+  const canLoadWeather = Boolean(time) && inForecast && Number.isFinite(lat) && Number.isFinite(lng);
+  const load = useCallback(signal => canLoadWeather
+    ? useApi('/context/weather', { query: { lat, lng, date }, signal })
+    : null, [lat, lng, useApi, canLoadWeather, date]);
   const weather = useResource(load);
   const dates = [forecastDate(1), forecastDate(2), forecastDate(3)];
   if (inForecast && !dates.includes(date)) dates[2] = date;
   dates.sort();
-  const daily = weather.data?.weather?.daily || [];
-  const dateForecast = matchesForecast(weather.data?.forecast, date, period) ? weather.data.forecast : null;
-  const day = daily.find(item => item.date === date);
-  const visitWeather = dateForecast?.weather ?? (period === 'all' ? day : null);
-  const rainChance = visitWeather?.precipitation_probability_max;
-  const forecastMessage = !visitWeather
-    ? weather.loading && inForecast ? 'Memuat prakiraan…' : 'Prakiraan belum tersedia untuk jadwal ini.'
-    : rainChance == null ? null
-      : `Peluang hujan hingga ${rainChance}% pada periode kunjungan.${rainChance >= 60 ? ' Siapkan payung saat berangkat.' : ''}`;
-  const fromExplore = !plan && date === visitDate && period === visitPeriod;
-  const baseTimes = ['09:00', '11:00', '13:30', '15:30'];
-  if (time && !baseTimes.includes(time)) baseTimes[1] = time;
-  const timings = [...new Set(baseTimes)].sort();
+  const dateForecast = matchesForecast(weather.data?.forecast, date, 'all') ? weather.data.forecast : null;
+  const forecastHour = `${time.slice(0, 2)}:00`;
+  const hourly = dateForecast?.hourly ?? weather.data?.weather?.hourly_next_6h ?? [];
+  const visitWeather = canLoadWeather && hourly.find(item => item.time === `${date}T${forecastHour}`);
+  const rainChance = visitWeather?.precipitation_probability;
+  const fromExplore = !plan && date === visitDate;
+  let forecastMessage = 'Prakiraan per jam belum tersedia untuk jadwal ini.';
+  if (canLoadWeather && weather.loading) forecastMessage = 'Memuat prakiraan…';
+  else if (canLoadWeather && weather.error) forecastMessage = 'Prakiraan cuaca belum dapat dimuat.';
+  else if (dateForecast && !Array.isArray(dateForecast.hourly)) {
+    forecastMessage = 'Layanan cuaca saat ini hanya mengirim data per jam untuk 6 jam ke depan.';
+  }
+
+  function selectTime(value) {
+    setTime(value);
+    setError(null);
+  }
 
   function toggleEstimate() {
     if (!estimateOpen) setEstimateAttempt(value => value + 1);
     setEstimateOpen(!estimateOpen);
   }
 
-  function selectDate(nextDate) {
-    if (nextDate === date) return;
-    clearEstimate();
-    setDate(nextDate);
-  }
-
-  function selectPeriod(nextPeriod) {
-    if (nextPeriod === period) return;
-    clearEstimate();
-    setPeriod(nextPeriod);
-  }
-
-  function clearEstimate() {
-    if (estimatedTime?.date === date && estimatedTime.time === time) setTime('');
-    setEstimatedTime(null);
-  }
-
-  function selectDeparture(nextTime) {
-    setEstimatedTime(null);
-    setTime(nextTime);
-  }
-
   function openPicker(mode) {
     const initial = localDate(date);
     if (mode !== 'date') {
-      const [hours, minutes] = (mode === 'target' ? targetTime : time || '11:00').split(':').map(Number);
+      const [hours, minutes] = (time || '11:00').split(':').map(Number);
       initial.setHours(hours, minutes, 0, 0);
     }
     const props = {
@@ -97,9 +77,8 @@ export default function PlanFormScreen({ navigation, route }) {
       onChange: (event, value) => {
         setPicker(null);
         if (event.type !== 'set' || !value) return;
-        if (mode === 'date') selectDate(dateKey(value));
-        else if (mode === 'target') setManualTargetTime(timeLabel(value));
-        else selectDeparture(timeLabel(value));
+        if (mode === 'date') setDate(dateKey(value));
+        else selectTime(timeLabel(value));
       },
     };
     if (Platform.OS === 'android') DateTimePickerAndroid.open(props);
@@ -108,12 +87,16 @@ export default function PlanFormScreen({ navigation, route }) {
 
   async function submit() {
     if (busy) return;
+    if (!time) {
+      setError('Pilih jam kunjungan terlebih dahulu.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const body = { planned_date: date, planned_period: period, note: note.trim(), ...(time ? { planned_time: time } : {}) };
+      const body = { planned_date: date, planned_arrival_time: time, planned_period: 'all', note: note.trim() };
       if (plan) {
-        await useApi('/plans/' + plan.id, { method: 'PATCH', body: { ...body, planned_time: time || null, status } });
+        await useApi('/plans/' + plan.id, { method: 'PATCH', body: { ...body, status } });
       } else {
         await useApi('/plans', { method: 'POST', body: { ...body, place_id: place.id } });
       }
@@ -144,24 +127,19 @@ export default function PlanFormScreen({ navigation, route }) {
       </View>
       <View style={{ gap: 12 }}>
         <View style={[styles.between, { flexWrap: 'wrap' }]}>
-          <Txt kind="subheading" size={16}>Tanggal &amp; Periode</Txt>
+          <Txt kind="subheading" size={16}>Tanggal Kunjungan</Txt>
           {fromExplore ? <View style={local.sourceBadge}>
-            <Txt kind="strong" size={12} color={COLORS.blue}>Dari Jelajah · {scheduleLabel(date)} · {periodLabel(period)}</Txt>
+            <Txt kind="strong" size={12} color={COLORS.blue}>Dari Jelajah · {scheduleLabel(date)}</Txt>
           </View> : null}
         </View>
         <View style={[styles.row, { alignItems: 'stretch' }]}>
           {dates.map(item => {
             const chosen = date === item;
-            const forecast = chosen && visitWeather ? visitWeather : daily.find(value => value.date === item);
             const color = chosen ? COLORS.background : COLORS.ink;
             return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: chosen }}
-              onPress={() => selectDate(item)} style={[local.dateCard, chosen && local.checkedDate]}>
+              onPress={() => setDate(item)} style={[local.dateCard, chosen && local.checkedDate]}>
               <Txt kind="strong" size={12} color={chosen ? COLORS.faint : COLORS.navy}>{item === forecastDate() ? 'Hari Ini' : item === forecastDate(1) ? 'Besok' : weekDay(item)}</Txt>
               <Txt kind="subheading" size={16} color={color}>{shortDate(item)}</Txt>
-              {forecast ? <View style={[styles.row, { justifyContent: 'center', gap: 3 }]}>
-                <Icon name={weatherIcon(forecast.condition)} size={12} color={color} />
-                <Txt kind="mono" size={10} color={color}>{temperatureLabel(forecast)}</Txt>
-              </View> : null}
             </Pressable>;
           })}
         </View>
@@ -169,70 +147,64 @@ export default function PlanFormScreen({ navigation, route }) {
           <View style={[styles.row, local.pickerLabel]}><Icon name="date" /><Txt kind="strong" size={14} color="#334959">Ubah tanggal kunjungan</Txt></View>
           <Txt kind="mono" size={12}>{localDate(date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })}</Txt>
         </Pressable>
-        <View style={{ gap: 4 }}>
-          <Txt kind="strong" size={12} color="#334959">Periode Kunjungan</Txt>
-          <View style={[styles.row, { gap: 4 }]}>
-            {periods.map(([key, label]) => <Chip key={key} small active={period === key}
-              onPress={() => selectPeriod(key)} style={local.periodChip}>{key === 'all' ? 'Seharian' : label}</Chip>)}
-          </View>
-        </View>
       </View>
       <View style={{ gap: 8 }}>
         <View style={styles.between}>
           <View style={{ flex: 1, gap: 2 }}>
-            <Txt kind="subheading" size={16}>Jam Berangkat</Txt>
-            <Txt size={12} color="#334959">Waktu kamu mulai berangkat dari lokasi asal</Txt>
+            <Txt kind="subheading" size={16}>Jam Kunjungan</Txt>
+            <Txt size={12} color="#334959">Jam kamu ingin tiba di destinasi</Txt>
           </View>
           {place.opening_hours ? <Txt kind="strong" size={12} color={COLORS.blue} numberOfLines={2} style={{ flexShrink: 1 }}>Buka {place.opening_hours}</Txt> : null}
         </View>
         <View style={local.timeGrid}>
-          {timings.map(item => {
+          {visitTimes.map(item => {
             const selected = time === item;
             return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected }}
-              onPress={() => selectDeparture(item)} style={[styles.chip, local.timeOption, selected && styles.active]}>
+              onPress={() => selectTime(item)} style={[styles.chip, local.timeOption, selected && styles.active]}>
               <Txt kind="mono" size={12} color={selected ? COLORS.chip : COLORS.ink}>{item} WIB</Txt>
               {selected ? <Txt kind="strong" size={12} color={COLORS.faint}>Dipilih</Txt> : null}
             </Pressable>;
           })}
         </View>
         <Pressable onPress={() => openPicker('time')} accessibilityRole="button"
-          accessibilityLabel={'Jam Berangkat ' + clockField(time)} style={[styles.between, local.picker]}>
-          <View style={[styles.row, local.pickerLabel]}><Icon name="manualTime" /><Txt kind="strong" size={14} color="#334959">Jam berangkat manual</Txt></View>
-          <Txt kind="mono" size={12}>{clockField(time)}</Txt>
+          accessibilityLabel={`Jam kunjungan manual${time ? ` ${time} WIB` : ''}`} style={[styles.between, local.picker]}>
+          <View style={[styles.row, local.pickerLabel]}><Icon name="manualTime" /><Txt kind="strong" size={14} color="#334959">Jam kunjungan manual</Txt></View>
+          <Txt kind="mono" size={12}>{time ? `${time} WIB` : '—'}</Txt>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: estimateOpen }}
-          accessibilityLabel="Cek Jam Berangkat" onPress={toggleEstimate} style={[styles.between, local.estimateTrigger]}>
+        {time ? <Gradient colors={[COLORS.chip, '#C0D1D7', '#B4C9D0']} style={[styles.panel, local.corners, local.forecast]}>
+          <Txt size={12} kind="strong" color={COLORS.blue}>Cuaca di Lokasi Tujuan</Txt>
+          <Txt size={12} kind="mono" color={COLORS.navy}>{shortDate(date)} · {time} WIB</Txt>
+          {visitWeather ? <>
+            <View style={styles.row}>
+              <Icon name={weatherIcon(visitWeather.condition)} size={14} />
+              <Txt kind="strong" size={12}>{[visitWeather.condition, temperatureLabel(visitWeather)].filter(Boolean).join(' · ')}</Txt>
+            </View>
+            {Number.isFinite(rainChance) ? <Txt size={12} kind={rainChance >= 60 ? 'strong' : undefined}>
+              Peluang hujan {rainChance}%.
+            </Txt> : null}
+            {time !== forecastHour ? <Txt size={11} color={COLORS.navy}>Data per jam pukul {forecastHour} WIB.</Txt> : null}
+          </> : <Txt size={12} accessibilityLiveRegion="polite">
+            {forecastMessage}
+          </Txt>}
+        </Gradient> : null}
+        {time ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: estimateOpen }}
+          accessibilityLabel="Lihat Saran OnTime" onPress={toggleEstimate} style={[styles.between, local.estimateTrigger]}>
           <View style={[styles.row, local.pickerLabel]}>
             <Icon name="checkDeparture" />
-            <Txt kind="strong" color={COLORS.chip} style={{ flexShrink: 1 }}>Cek Jam Berangkat</Txt>
+            <Txt kind="strong" color={COLORS.chip} style={{ flexShrink: 1 }}>Lihat Saran OnTime</Txt>
           </View>
-          <View style={styles.row}>
-            <Txt kind="strong" color={COLORS.chip} size={12}>Hitung rute</Txt>
-            <Icon name="estimateChevron" style={{ width: 16, height: 16, transform: [{ rotate: estimateOpen ? '0deg' : '180deg' }] }} />
-          </View>
-        </Pressable>
+          <Icon name="estimateChevron" style={{ width: 16, height: 16, transform: [{ rotate: estimateOpen ? '0deg' : '180deg' }] }} />
+        </Pressable> : null}
         {estimateAttempt > 0 ? <View style={estimateOpen ? local.estimatePanel : { display: 'none' }}>
           <DepartureEstimate date={date} origin={coordinates} destination={destination} open={estimateOpen}
-            attempt={estimateAttempt} targetTime={targetTime} onPickTarget={() => openPicker('target')} onApply={value => {
-              setTime(value);
-              setEstimatedTime({ date, time: value });
-            }} />
+            attempt={estimateAttempt} targetTime={time} />
         </View> : null}
         {picker ? <DateTimePicker {...picker} /> : null}
       </View>
-      <Gradient colors={[COLORS.chip, '#C0D1D7', '#B4C9D0']} style={[styles.panel, local.corners, local.forecast]}>
-        <View style={[styles.between, { alignItems: 'flex-start' }]}>
-          <Txt size={12} kind="strong" color={COLORS.blue} style={{ flex: 1 }}>Cuaca di Lokasi Tujuan</Txt>
-          {visitWeather ? <Txt kind="strong" size={12} style={{ flexShrink: 1, textAlign: 'right' }}>
-            {[temperatureLabel(visitWeather, period === 'all'), visitWeather.condition, rainChance == null ? null : `${rainChance}%`].filter(Boolean).join(' · ')}
-          </Txt> : null}
-        </View>
-        <Txt size={12} kind="mono" color={COLORS.navy}>
-          {date === forecastDate(1) ? 'Besok, ' : ''}{shortDate(date)} · {periodLabel(period)}{time ? ` · Berangkat ${time} WIB` : ''}
-        </Txt>
-        {forecastMessage ? <Txt size={12}>{forecastMessage}</Txt> : null}
-      </Gradient>
-      <Input label="Catatan Kunjungan" placeholder="Tambahkan catatan" value={note} onChangeText={setNote} multiline maxLength={500} />
+      <View style={{ gap: 8 }}>
+        <VisitWeatherNote message={visitWeatherNote(visitWeather, place)} />
+        <Input label="Catatan Pribadi" placeholder="Tambahkan catatan" value={note} onChangeText={setNote} multiline maxLength={500} />
+      </View>
       {plan ? <View style={{ gap: 8 }}>
         <Txt kind="strong">Status Rencana</Txt>
         <View style={[styles.row, { flexWrap: 'wrap' }]}>
@@ -263,7 +235,6 @@ const local = StyleSheet.create({
     borderWidth: 1, borderColor: '#BFC8C9', backgroundColor: COLORS.panel },
   pickerLabel: { flex: 1, gap: 4 },
   sourceBadge: { backgroundColor: '#35586A1A', borderColor: '#35586A33', borderWidth: 1, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
-  periodChip: { flex: 1, alignItems: 'center', paddingHorizontal: 2, minHeight: 34 },
   timeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   timeOption: { minHeight: 34, flexBasis: '47%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 5 },
   estimateTrigger: { minHeight: 38, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 6, backgroundColor: COLORS.blue },

@@ -36,7 +36,6 @@ export const artwork = {
   estimateDeparture: require('../../assets/figma/plan-estimate.svg'),
   motorcycle: require('../../assets/figma/plan-motorcycle.svg'),
   car: require('../../assets/figma/plan-car.svg'),
-  applyDeparture: require('../../assets/figma/plan-apply-time.svg'),
   manualTime: require('../../assets/figma/visit-form-clock.svg'),
   estimateChevron: require('../../assets/figma/plan-estimate-chevron.svg'),
   targetTime: require('../../assets/figma/plan-target-time.svg'),

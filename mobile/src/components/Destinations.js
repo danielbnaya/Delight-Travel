@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Button, Icon, IconButton, Tag, Txt, report, styles } from './Ui';
 import PhotoCredit from './PhotoCredit';
-import { categories, distance } from '../utils/format';
+import { categories, distance, placeExposure } from '../utils/format';
 import { destinationPhotos } from '../data/destinationPhotos';
 import usePlacePhoto from '../hooks/usePlacePhoto';
 import { useTravel } from '../context/TravelContext';
@@ -15,6 +15,8 @@ const photoShades = {
   hero: ['transparent', '#101C2540', '#101C25E6'],
   thumbnail: ['transparent', 'transparent', '#101C25D9'],
 };
+
+const exposureLabels = { outdoor: 'Outdoor', 'semi-outdoor': 'Semi-Outdoor', indoor: 'Indoor · Aman Hujan' };
 
 export function Photo({ source, sources = source ? [source] : [], style, children, shade = true, onUnavailable, onSourceLoad, placeholder }) {
   const [failed, setFailed] = useState(() => new Set());
@@ -64,10 +66,7 @@ export function Bookmark({ place, style, light = false, remove = false }) {
 }
 
 export function placeSetting(place) {
-  if (place.category === 'alam') return 'Outdoor';
-  if (place.category === 'hiburan' || /gedung sate.*taman/i.test(place.name || '')) return 'Semi-Outdoor';
-  if (place.category) return 'Indoor · Aman Hujan';
-  return null;
+  return exposureLabels[placeExposure(place)] ?? null;
 }
 
 export function PlaceCard({ place, featured, topPick, savedList, alternateCorners, matchedPhoto, photoStatus, onOpen, onPlan }) {

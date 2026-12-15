@@ -16,6 +16,14 @@ const forecastPartly = require('../../assets/figma/schedule-partly.svg');
 const currentPartly = require('../../assets/figma/explore-weather.svg');
 const forecastColors = ['#E1EAEB', '#BECFD6', '#C8DAE0'];
 
+export function VisitWeatherNote({ message }) {
+  if (!message) return null;
+  return <View style={[styles.panel, local.visitNote]} accessibilityLiveRegion="polite">
+    <Txt kind="strong" size={12} color={COLORS.blue}>Catatan Otomatis</Txt>
+    <Txt size={13}>{message}</Txt>
+  </View>;
+}
+
 export function ForecastCard({ forecast, date, period, loading, onPeriod, compact }) {
   const weather = forecast?.weather;
   const chance = weather?.precipitation_probability_max;
@@ -72,8 +80,9 @@ export function ForecastCard({ forecast, date, period, loading, onPeriod, compac
 }
 
 export function WeatherCard({ weather, advisory, best, radius }) {
-  const hourly = weather?.hourly_next_6h || [];
-  const time = clock(best?.time);
+  const hourly = weather?.hourly_next_6h?.slice(0, 6) || [];
+  const time = hourly.some(item => item.time === best?.time) ? clock(best.time) : null;
+  const observedAt = clock(weather?.observed_at);
   const glyph = weatherIcon(weather?.condition);
   return <Gradient colors={forecastColors} style={local.frame}>
     <View style={[styles.between, { alignItems: 'flex-start' }]}>
@@ -87,6 +96,7 @@ export function WeatherCard({ weather, advisory, best, radius }) {
           </Txt>
         </View>
         <Txt kind="heading" size={32}>{weather?.temperature_c != null ? Math.round(weather.temperature_c) + '°C' : '—'}</Txt>
+        {observedAt ? <Txt size={11} color={COLORS.navy}>Data cuaca pukul {observedAt} WIB</Txt> : null}
       </View>
       <View style={{ width: 95, borderRadius: 8, padding: 9, backgroundColor: '#EDF8FA', alignItems: 'flex-end' }}>
         <Txt kind="strong" size={12} style={{ textAlign: 'right' }}>{'Radius\nAktif'}</Txt>
@@ -97,11 +107,11 @@ export function WeatherCard({ weather, advisory, best, radius }) {
     {hourly.length ? <View style={{ backgroundColor: '#EDF8FA', borderRadius: 14, padding: 8, gap: 6 }}>
       <View style={styles.between}>
         <Txt kind="strong" size={11}>Jendela 6 Jam ke Depan</Txt>
-        {time ? <Txt kind="mono" size={10} color={COLORS.navy}>{time} Optimal</Txt> : null}
+        {time ? <Txt kind="mono" size={10} color={COLORS.navy}>Saran {time} WIB</Txt> : null}
       </View>
       <View style={{ flexDirection: 'row', gap: 4 }}>
-        {hourly.slice(0, 6).map((item, index) => {
-          const selected = clock(item.time) === time;
+        {hourly.map((item, index) => {
+          const selected = Boolean(time) && item.time === best.time;
           return <View key={item.time || index} style={{ flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center',
             gap: 3, backgroundColor: selected ? COLORS.navy : '#DAE8EB', borderColor: COLORS.faint, borderWidth: 1, borderRadius: 10 }}>
             <Txt kind="mono" size={10} color={selected ? COLORS.background : COLORS.navy}>{clock(item.time)?.slice(0, 2)}</Txt>
@@ -118,6 +128,7 @@ export function WeatherCard({ weather, advisory, best, radius }) {
 }
 
 const local = StyleSheet.create({
+  visitNote: { padding: 12, gap: 4 },
   frame: { borderWidth: 1, borderColor: '#63899A66', borderTopLeftRadius: 24, borderTopRightRadius: 12,
     borderBottomLeftRadius: 12, borderBottomRightRadius: 24, padding: 16, gap: 12 },
   compact: { flexDirection: 'row', alignItems: 'center', padding: 12 },

@@ -1,4 +1,4 @@
-import { localDate, shortDate } from './format';
+import { localDate, placeExposure, shortDate } from './format';
 
 export const periods = [
   ['all', 'Sepanjang Hari', null],
@@ -46,4 +46,26 @@ export function temperatureLabel(weather, range = false) {
   }
   const value = degrees ?? max ?? min;
   return Number.isFinite(value) ? `${Math.round(value)}°C` : '—';
+}
+
+export function visitWeatherNote(weather, place) {
+  if (!weather) return null;
+  const exposure = placeExposure(place);
+  if (!exposure) return null;
+
+  const condition = weather.condition || '';
+  const rainChance = weather.precipitation_probability ?? weather.precipitation_probability_max;
+  if (exposure !== 'indoor' && /badai petir|hujan(?: lokal)? lebat/i.test(condition)) {
+    return 'Pertimbangkan geser jam kunjungan atau pilih kegiatan di dalam ruangan.';
+  }
+  if (rainChance >= 60 || /hujan|gerimis/i.test(condition)) {
+    if (exposure === 'outdoor') return 'Siapkan jas hujan atau payung.';
+    if (exposure === 'semi-outdoor') return 'Bawa payung dan cari tempat berteduh saat berada di area terbuka.';
+    return 'Bawa payung untuk menuju pintu masuk destinasi.';
+  }
+  if (weather.temperature_c >= 33) {
+    if (exposure === 'outdoor') return 'Siapkan topi, tabir surya, dan air minum.';
+    if (exposure === 'semi-outdoor') return 'Bawa air minum dan manfaatkan area teduh saat berada di luar.';
+  }
+  return null;
 }

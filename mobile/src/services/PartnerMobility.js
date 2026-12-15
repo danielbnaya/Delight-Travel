@@ -35,23 +35,45 @@ export function getOnTimePrediction({ token, origin, destination, vehicle, targe
   });
 }
 
+function arrivalsAt(stopId, token, signal) {
+  return token ? request('/partners/bisin/arrivals', {
+    base: partnerBase, token, query: { stop_id: stopId }, signal, timeoutMs: 12000,
+  }) : Promise.resolve(null);
+}
+
+function earliestArrival(arrivals, positions, routeId) {
+  const busIds = new Set(positions.map(location => location.bus));
+  return (arrivals || [])
+    .filter(item => item.route?.id === routeId && busIds.has(item.bus_id) &&
+      Number.isFinite(item.eta_minutes) && item.eta_minutes >= 0)
+    .sort((a, b) => a.eta_minutes - b.eta_minutes)[0];
+}
+
+export async function visitBusArrivals(journeys, token, signal) {
+  if (!token || !journeys.size) return null;
+  const stopIds = [...new Set([...journeys.values()].map(journey => journey.board.id))];
+  const [positions, lookups] = await Promise.all([
+    records('bus_locations', 'bus', signal),
+    Promise.allSettled(stopIds.map(id => arrivalsAt(id, token, signal))),
+  ]);
+  const byStop = new Map(stopIds.map((id, index) => [id, lookups[index].value?.arrivals]));
+  const calculatedAt = Date.now();
+  const arrivals = new Map([...journeys].map(([id, journey]) => [id,
+    earliestArrival(byStop.get(journey.board.id), busOnRoute(positions, journey, calculatedAt), journey.route.id),
+  ]));
+  return { journeys, arrivals, calculatedAt };
+}
+
 export async function busFeed(journey, token, signal) {
   const [positions, loads, eta] = await Promise.allSettled([
     records('bus_locations', 'bus', signal),
     records('occupancy', undefined, signal),
-    token ? request('/partners/bisin/arrivals', {
-      base: partnerBase, token, query: { stop_id: journey.board.id }, signal, timeoutMs: 12000,
-    }) : Promise.resolve(null),
+    arrivalsAt(journey.board.id, token, signal),
   ]);
   if (positions.status === 'rejected') throw positions.reason;
   const now = Date.now();
   const valid = busOnRoute(positions.value, journey, now);
-  const byId = new Map(valid.map(location => [location.bus, location]));
-  const arrivals = eta.status === 'fulfilled' ? eta.value?.arrivals || [] : [];
-  const first = arrivals
-    .filter(item => item.route?.id === journey.route.id && byId.has(item.bus_id) &&
-      Number.isFinite(item.eta_minutes) && item.eta_minutes >= 0)
-    .sort((a, b) => a.eta_minutes - b.eta_minutes)[0];
+  const first = earliestArrival(eta.value?.arrivals, valid, journey.route.id);
   if (first) return { arrival: first, occupancy: first.occupancy, calculatedAt: now, etaAvailable: true };
 
   let occupancy = null;

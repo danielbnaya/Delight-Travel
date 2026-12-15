@@ -12,14 +12,14 @@ import useResource from '../hooks/useResource';
 import { request } from '../services/ApiService';
 import { loadCommonsPhotos } from '../services/CommonsPhotos';
 import { categories, clock, distance, weatherIcon } from '../utils/format';
-import { matchesForecast, periodLabel, scheduleDateLabel, temperatureLabel } from '../utils/forecast';
+import { forecastDate, matchesForecast, periodLabel, scheduleDateLabel, temperatureLabel } from '../utils/forecast';
 import { destinationPhotos } from '../data/destinationPhotos';
 import { COLORS } from '../theme/colors';
 
 const open = url => Linking.openURL(url).catch(report);
 
 export default function DetailScreen({ navigation, route }) {
-  const { place: initial, visitDate, visitPeriod = 'all' } = route.params;
+  const { place: initial, fromTab, visitDate, visitPeriod = 'all' } = route.params;
   const { useApi } = useAuth();
   const [loadedCoverUri, setLoadedCoverUri] = useState(null);
   const { coordinates, isSaved, toggleSaved } = useTravel();
@@ -124,8 +124,9 @@ export default function DetailScreen({ navigation, route }) {
       </View>
       <BusAccessCard origin={coordinates} destination={destination} showLive={!visitDate} />
       <View style={{ gap: 8 }}>
-        <Button title={visitDate ? 'Rencanakan Kunjungan' : 'Rencanakan Besok'} icon="calendarLight"
-          onPress={() => navigation.navigate('PlanForm', { place, visitDate, visitPeriod })} />
+        <Button title="Rencanakan" icon="calendarLight" onPress={() => navigation.navigate('PlanForm', {
+          place, visitDate: visitDate ?? (fromTab === 'Tersimpan' ? undefined : forecastDate()),
+        })} />
         <View style={styles.row}>
           <Button style={{ flex: 1 }} variant="secondary" title={saved ? 'Tersimpan' : 'Simpan'} icon="bookmark" onPress={() => toggleSaved(place).catch(report)} />
           <Button style={{ flex: 1 }} variant="secondary" title="Buka Peta" icon="map" disabled={!hasCoords}
