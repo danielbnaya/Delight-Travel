@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Attribution, Button, Chips, Header, Icon, IconButton, Notice, Sheet, Tag, Txt, report, styles } from '../components/Ui';
 import { VisitBusSummary } from '../components/BusAccessCard';
@@ -171,6 +171,9 @@ export default function PlansScreen({ navigation }) {
 
 function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disabled, onReschedule, onEstimate, onComplete, onDelete }) {
   const { photos, placeholder } = useVisitPhoto(place);
+  const [creditOpen, setCreditOpen] = useState(false);
+  const photoCredit = photos[0]?.url ? photos[0] : null;
+  const thumbnail = <Photo sources={photos.map(photo => photo.source)} placeholder={placeholder} shade={false} style={local.thumbnail} />;
   const period = plan.planned_period || 'all';
   const arrival = plan.planned_arrival_time;
   const sameSchedule = outlook?.planned_date === plan.planned_date && (outlook.planned_period || 'all') === period &&
@@ -188,7 +191,11 @@ function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disa
 
   return <View style={[styles.panel, local.visitCard, alternate && local.alternate]}>
     <View style={local.visitHeader}>
-      <Photo sources={photos.map(photo => photo.source)} placeholder={placeholder} shade={false} style={local.thumbnail} />
+      {photoCredit ? <Pressable accessibilityRole="button" accessibilityLabel="Kredit foto"
+        accessibilityState={{ expanded: creditOpen }} onPress={() => setCreditOpen(open => !open)}>
+        {thumbnail}
+        <View style={local.photoInfo}><Icon name="information-circle-outline" size={14} color={COLORS.background} /></View>
+      </Pressable> : thumbnail}
       <View style={local.visitSummary}>
         <Txt kind="mono" size={12} color={COLORS.blue}>{dayLabel}, {shortDate(plan.planned_date)}{arrival ? '' : ` · ${periodName}`}</Txt>
         <Txt kind="subheading" size={16}>{place.name}</Txt>
@@ -196,7 +203,7 @@ function VisitCard({ plan, place, outlook, dayLabel, busSummary, alternate, disa
       </View>
       <Tag size={12} style={local.status}>{statuses[plan.status] || plan.status}</Tag>
     </View>
-    {photos[0] ? <PhotoCredit photo={photos[0]} /> : null}
+    {creditOpen && photoCredit ? <PhotoCredit photo={photoCredit} /> : null}
     <View style={local.visitDetails}>
       <View style={{ flex: 1 }}>
         <Txt kind="strong" color="#334959" size={12}>{arrival ? 'Jam Kunjungan' : 'Jam Berangkat'}</Txt>
@@ -250,6 +257,7 @@ const local = StyleSheet.create({
   visitHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   visitSummary: { flex: 1, minWidth: 0, gap: 4 },
   thumbnail: { width: 56, height: 56, borderRadius: 12, borderWidth: 1, borderColor: '#BFC8C9' },
+  photoInfo: { position: 'absolute', right: 3, bottom: 3, padding: 2, borderRadius: 9, backgroundColor: COLORS.ink },
   status: { paddingHorizontal: 8, paddingVertical: 4, flexShrink: 1 },
   visitDetails: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: COLORS.chip,
     borderWidth: 1, borderColor: COLORS.faint, borderRadius: 12 },

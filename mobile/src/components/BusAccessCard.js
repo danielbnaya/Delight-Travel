@@ -63,7 +63,6 @@ export function VisitBusSummary({ origin, destination, journey, stops, arrival, 
       <Txt size={12} kind="strong">{[journey.route.code ? `Koridor ${journey.route.code}` : null, journey.route.name].filter(Boolean).join(' · ')}</Txt>
       <Txt size={12}>Naik di {journey.board.name} · {stopDistance(journey.board.fromOrigin)} dari lokasi asal</Txt>
       <Txt size={12}>Turun di {journey.exit.name} · {stopDistance(journey.exit.fromDestination)} ke destinasi</Txt>
-      <Txt size={11} color={COLORS.muted}>Jarak garis lurus.</Txt>
       <Txt size={12} kind="strong" color={COLORS.blue}>
         {expected ? `Simulasi kedatangan di halte naik · ${minutes} menit (${expected.time} WIB)`
           : arrivalPending ? 'Memuat estimasi kedatangan bus…' : 'Estimasi kedatangan bus belum tersedia.'}
