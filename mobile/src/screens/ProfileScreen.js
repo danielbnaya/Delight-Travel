@@ -53,8 +53,8 @@ export default function ProfileScreen({ navigation }) {
           <Txt kind="strong" size={16}>Minat Kategori Wisata</Txt>
           <Txt size={12} color={COLORS.navy}>Minat yang lebih tinggi membantu destinasi dari kategori itu naik di rekomendasi.</Txt>
         </View>
-        {Object.entries(categories).map(([key, [, label]]) => <View key={key} style={{ gap: 4 }}>
-          <Txt kind="strong">{label}</Txt>
+        {Object.entries(categories).map(([key, [shortLabel, label]]) => <View key={key} style={{ gap: 4 }}>
+          <Txt kind="strong">{key === 'budaya' ? shortLabel : label}</Txt>
           <View style={[styles.row, { gap: 5 }]}>
             {levels.map(([title, weight]) => <Chip key={title} small style={{ flex: 1, paddingHorizontal: 2 }}
               active={nearest(preferences[key] ?? 0.5) === weight}
