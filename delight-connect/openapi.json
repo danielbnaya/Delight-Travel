@@ -7,6 +7,16 @@
   },
   "servers": [
     {
+      "url": "https://{host}",
+      "description": "Publik lewat Cloudflare Tunnel (laptop, di luar STB)",
+      "variables": {
+        "host": {
+          "default": "connect.example.com",
+          "description": "Hostname tunnel delight-connect"
+        }
+      }
+    },
+    {
       "url": "http://localhost:4000",
       "description": "Lokal (laptop)"
     }
@@ -539,6 +549,284 @@
             "description": "Status per layanan"
           }
         }
+      }
+    },
+    "/api/partners/health": {
+      "get": {
+        "tags": [
+          "Aplikasi mobile"
+        ],
+        "summary": "Status key mitra yang terpasang",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "ok",
+                  "service": "delight-connect",
+                  "ontime": true,
+                  "bisin": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/partners/ontime/predict": {
+      "post": {
+        "tags": [
+          "Aplikasi mobile"
+        ],
+        "summary": "Saran jam berangkat dari OnTime (dipakai \"Lihat Saran OnTime\")",
+        "description": "Diteruskan ke OnTime POST /api/predict dengan X-API-Key kelompok yang hanya ada di server. Respons adalah respons OnTime apa adanya (slots, latestSafe, fastest). Cache 5 menit per rute dan target.",
+        "security": [
+          {
+            "delightJwt": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "origin",
+                  "destination",
+                  "vehicle",
+                  "targetArrival"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "example": [
+                      -6.8915,
+                      107.6107
+                    ]
+                  },
+                  "destination": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "example": [
+                      -6.9008,
+                      107.6214
+                    ]
+                  },
+                  "vehicle": {
+                    "type": "string",
+                    "enum": [
+                      "motorcycle",
+                      "car"
+                    ]
+                  },
+                  "targetArrival": {
+                    "type": "string",
+                    "description": "ISO 8601 dengan offset, maksimal 7 hari ke depan",
+                    "example": "2026-12-21T10:00:00+07:00"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prediksi OnTime",
+            "headers": {
+              "X-Delight-Cache": {
+                "description": "miss | hit | stale (data lama dipakai karena mitra gagal)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Koordinat, kendaraan, atau target tiba tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Belum login atau sesi DELIGHT tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Mitra gagal/timeout, key mitra belum diatur atau ditolak, atau sesi tidak bisa diverifikasi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/partners/bisin/arrivals": {
+      "get": {
+        "tags": [
+          "Aplikasi mobile"
+        ],
+        "summary": "Estimasi kedatangan bus di satu halte dari Bis.In (kartu Akses Bus)",
+        "description": "Diteruskan ke Bis.In GET /api/bisin/arrivals dengan X-API-Key kelompok. Cache 30 detik; data lama dipakai bila Bis.In gagal.",
+        "security": [
+          {
+            "delightJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "stop_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Daftar bus yang akan tiba (bentuk respons Bis.In)",
+            "headers": {
+              "X-Delight-Cache": {
+                "description": "miss | hit | stale (data lama dipakai karena mitra gagal)",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "stop_id tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Belum login atau sesi DELIGHT tidak valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Mitra gagal/timeout, key mitra belum diatur atau ditolak, atau sesi tidak bisa diverifikasi",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retry_after_seconds": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "delightJwt": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Token login DELIGHT TRAVEL (POST https://sabeb.stei.fun/api/auth/login). Diverifikasi ke /auth/me."
       }
     }
   }

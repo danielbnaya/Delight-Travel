@@ -1,0 +1,20 @@
+{
+  "cli": { "version": ">= 16.0.0", "appVersionSource": "local" },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://sabeb.stei.fun/api",
+        "EXPO_PUBLIC_PARTNER_API_URL": "https://GANTI-HOSTNAME-DELIGHT-CONNECT/api"
+      }
+    },
+    "production": {
+      "android": { "buildType": "apk" },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://sabeb.stei.fun/api",
+        "EXPO_PUBLIC_PARTNER_API_URL": "https://GANTI-HOSTNAME-DELIGHT-CONNECT/api"
+      }
+    }
+  }
+}
