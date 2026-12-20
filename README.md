@@ -10,7 +10,7 @@ Proyek kelompok **sabeb (K01)** untuk Teknologi Sistem Terintegrasi dan Pengemba
 | --- | --- |
 | [`mobile/`](mobile/) | Aplikasi React Native dengan Expo SDK 58 dan perantara untuk integrasi OnTime dan Bis.In. |
 | [`backend/`](backend/) | API Delight Travel, database SQLite, dan konfigurasi Nginx serta Docker Compose untuk STB. |
-| [`delight-connect/`](delight-connect/) | Layanan Trip Advice yang menggabungkan API Delight Travel, OnTime, dan Bis.In. |
+| [`delight-connect/`](delight-connect/) | Delight Connect: layanan integrasi di luar STB. Menyediakan Trip Advice serta perantara OnTime dan Bis.In untuk aplikasi. |
 
 ## Jalankan aplikasi di Expo Go
 
@@ -30,19 +30,18 @@ Aplikasi memakai `https://sabeb.stei.fun/api` secara bawaan. Untuk alamat API la
 
 - Nama, detail, dan lokasi destinasi berasal dari OpenStreetMap melalui Overpass dan Nominatim. Foto berasal dari data OSM serta Wikimedia.
 - Prakiraan dari Open-Meteo dipakai untuk rekomendasi dan peringatan hujan sesuai tanggal dan periode kunjungan.
-- OnTime memberi estimasi jam berangkat. Bis.In menyediakan rute, halte, dan simulasi kedatangan bus. Permintaan OnTime dan ETA Bis.In menggunakan perantara. Jika perantara memakai alamat terpisah, isi `EXPO_PUBLIC_PARTNER_API_URL`. Simpan key mitra di konfigurasi server.
+- OnTime memberi estimasi jam berangkat. Bis.In menyediakan rute, halte, dan simulasi kedatangan bus. Permintaan OnTime dan ETA Bis.In melewati Delight Connect yang berjalan di laptop, di luar STB. Isi `EXPO_PUBLIC_PARTNER_API_URL` dengan URL trycloudflare Delight Connect (diakhiri `/api`); URL ini berubah setiap tunnel dijalankan ulang. Key mitra hanya disimpan di `.env` Delight Connect.
 - Kelompok lain dapat melihat [dokumentasi API publik](https://sabeb.stei.fun/api/docs) dan [panduan integrasi](backend/INTEGRASI.md). Endpoint foto tersedia di `GET /api/places/:id/photo`.
 
-## Jalankan layanan Trip Advice
+## Jalankan Delight Connect (layanan integrasi)
 
-Dari folder `delight-connect/`, salin [`.env.example`](delight-connect/.env.example) menjadi `.env` dan isi konfigurasi API mitra.
+Delight Connect berjalan di laptop dan dibuka lewat Cloudflare quick tunnel (`*.trycloudflare.com`). Dari folder `delight-connect/`, salin [`.env.example`](delight-connect/.env.example) menjadi `.env`, isi key mitra, lalu jalankan:
 
 ```bash
-npm ci
-npm start
+docker compose --profile tunnel up -d --build
 ```
 
-Buka dokumentasi layanan di `http://localhost:4000/docs` atau periksa status dependensi di `/health/deps`.
+Langkah lengkap ada di [`DEPLOY-LAPTOP.md`](delight-connect/DEPLOY-LAPTOP.md), langkah memindahkan perantara dari STB di [`LANGKAH-STB.md`](delight-connect/LANGKAH-STB.md), dan draf kesepakatan dengan Bis.In dan OnTime di [`KESEPAKATAN-INTEGRASI.md`](delight-connect/KESEPAKATAN-INTEGRASI.md). Dokumentasi layanan tersedia di `/docs`, status dependensi di `/health/deps`, dan bukti pemanggilan di `/logs/recent`.
 
 ## Backend di STB
 
@@ -62,5 +61,5 @@ Jalankan `npm ci` terlebih dahulu di setiap folder yang akan diuji.
 | Perintah | Folder | Hasil |
 | --- | --- | --- |
 | `npm test` | `backend/core-service/` | Uji pipeline API, key mitra, batas wilayah, dan foto. |
-| `npm test` | `delight-connect/` | Uji Trip Advice dan respons layanan mitra. |
+| `npm test` | `delight-connect/` | Uji Trip Advice dan endpoint mitra untuk aplikasi (25 tes). |
 | `npm run check` | `mobile/` | Ekspor bundle Android dan aset ke `dist/`. |

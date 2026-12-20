@@ -2,6 +2,8 @@ import { request } from './ApiService';
 import { busOnRoute, freshBusUpdate, metersBetween } from '../utils/mobility';
 
 const bisInBase = 'https://bisin.stei.fun/api';
+// Delight Connect: layanan integrasi OnTime + Bis.In yang berjalan di luar STB.
+// Isi EXPO_PUBLIC_PARTNER_API_URL dengan URL tunnel-nya, mis. https://<hostname>/api
 const partnerBase = (process.env.EXPO_PUBLIC_PARTNER_API_URL || '').replace(/\/+$/, '') || undefined;
 const referenceTtl = 10 * 60 * 1000;
 let reference;
@@ -28,16 +30,27 @@ export async function busStops(signal) {
   return items;
 }
 
+async function partnerRequest(path, options) {
+  try {
+    return await request(path, { ...options, base: partnerBase });
+  } catch (error) {
+    if (error.status === 0 && !options.signal?.aborted) {
+      error.message = 'Delight Connect tidak dapat dihubungi. Coba lagi sebentar.';
+    }
+    throw error;
+  }
+}
+
 export function getOnTimePrediction({ token, origin, destination, vehicle, targetArrival, signal }) {
-  return request('/partners/ontime/predict', {
-    base: partnerBase, token, method: 'POST', signal, timeoutMs: 34000,
+  return partnerRequest('/partners/ontime/predict', {
+    token, method: 'POST', signal, timeoutMs: 34000,
     body: { origin: [origin.lat, origin.lng], destination: [destination.lat, destination.lng], vehicle, targetArrival },
   });
 }
 
 function arrivalsAt(stopId, token, signal) {
-  return token ? request('/partners/bisin/arrivals', {
-    base: partnerBase, token, query: { stop_id: stopId }, signal, timeoutMs: 12000,
+  return token ? partnerRequest('/partners/bisin/arrivals', {
+    token, query: { stop_id: stopId }, signal, timeoutMs: 12000,
   }) : Promise.resolve(null);
 }
 

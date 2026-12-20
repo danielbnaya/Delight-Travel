@@ -10,6 +10,9 @@
  *   GET /trip-advice         fitur gabungan "Cara ke Sana"
  *   GET /stops/nearby        halte Bis.In terdekat dari satu titik
  *   GET /logs/recent         bukti pemanggilan ke API kelompok lain (tanpa key)
+ *   GET  /api/partners/health            status key mitra (dipakai aplikasi)
+ *   POST /api/partners/ontime/predict    saran jam berangkat OnTime (butuh login DELIGHT)
+ *   GET  /api/partners/bisin/arrivals    estimasi kedatangan bus Bis.In (butuh login DELIGHT)
  *   GET /docs, /openapi.json dokumentasi
  */
 
@@ -22,6 +25,7 @@ const bisin = require('./clients/bisin');
 const { parseCoord, haversineMeters } = require('./lib/geo');
 const { requestJson, breakerSnapshot } = require('./lib/http');
 const calllog = require('./lib/calllog');
+const partners = require('./routes/partners');
 
 const app = express();
 app.set('trust proxy', true);
@@ -37,7 +41,7 @@ app.use((req, res, next) => {
 /* Rate limit sederhana di memori: 60 request/menit per IP. */
 const hits = new Map();
 app.use((req, res, next) => {
-  if (req.path.startsWith('/health') || req.path.startsWith('/docs')) return next();
+  if (req.path.startsWith('/health') || req.path.startsWith('/docs') || req.path.endsWith('/partners/health')) return next();
   const ip = req.headers['cf-connecting-ip'] || req.ip;
   const now = Date.now();
   const list = (hits.get(ip) || []).filter((t) => now - t < 60_000);
@@ -63,7 +67,16 @@ app.get('/', (_req, res) => {
     service: 'delight-connect',
     description: 'Layanan integrasi DELIGHT TRAVEL + Bis.In + OnTime (kelompok sabeb K01)',
     docs: '/docs',
-    endpoints: ['/health', '/health/deps', '/trip-advice', '/stops/nearby', '/logs/recent'],
+    endpoints: [
+      '/health',
+      '/health/deps',
+      '/trip-advice',
+      '/stops/nearby',
+      '/logs/recent',
+      '/api/partners/health',
+      'POST /api/partners/ontime/predict',
+      '/api/partners/bisin/arrivals',
+    ],
   });
 });
 
@@ -147,6 +160,10 @@ app.get('/stops/nearby', async (req, res, next) => {
     next(err);
   }
 });
+
+/* Endpoint untuk aplikasi mobile; /partners tanpa prefiks juga diterima. */
+app.use('/api/partners', partners.router);
+app.use('/partners', partners.router);
 
 app.get('/logs/recent', (req, res) => {
   const n = Math.min(200, Number(req.query.limit) || 50);

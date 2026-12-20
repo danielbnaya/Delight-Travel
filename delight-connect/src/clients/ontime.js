@@ -42,7 +42,7 @@ async function authHeaders() {
 /**
  * @param {{origin:{lat,lng}, destination:{lat,lng}, vehicle:'motorcycle'|'car', targetArrival:string}} p
  */
-async function predict({ origin, destination, vehicle, targetArrival }) {
+async function predict({ origin, destination, vehicle, targetArrival }, { timeoutMs = 10000, retries = 1 } = {}) {
   const headers = await authHeaders();
   const k = `ontime:predict:${origin.lat.toFixed(3)},${origin.lng.toFixed(3)}>${destination.lat.toFixed(3)},${destination.lng.toFixed(3)}:${vehicle}:${targetArrival}`;
   return cache.wrap(k, 300, async () => {
@@ -55,7 +55,8 @@ async function predict({ origin, destination, vehicle, targetArrival }) {
         vehicle,
         targetArrival,
       },
-      timeoutMs: 10000,
+      timeoutMs,
+      retries,
     });
     return data;
   });

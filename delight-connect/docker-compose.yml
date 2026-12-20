@@ -1,0 +1,36 @@
+# delight-connect di LAPTOP (di luar STB), dibuka ke internet lewat Cloudflare quick tunnel
+# (trycloudflare.com, tanpa akun dan tanpa domain).
+#
+#   cp .env.example .env        # isi key mitra, jangan di-commit
+#   docker compose --profile tunnel up -d --build
+#   docker compose logs cloudflared | findstr trycloudflare     (Windows)
+#   docker compose logs cloudflared | grep trycloudflare        (Linux/macOS)
+#
+# URL trycloudflare BERUBAH setiap kontainer cloudflared dibuat ulang / laptop restart.
+# Tanpa tunnel (hanya lokal): docker compose up -d --build
+services:
+  delight-connect:
+    build: .
+    container_name: delight-connect
+    env_file: .env
+    environment:
+      - PORT=4000
+      - LOG_DIR=/app/logs
+    ports:
+      - "127.0.0.1:4001:4000"   # hanya bisa diakses dari laptop sendiri; publik lewat tunnel
+    volumes:
+      - ./logs:/app/logs         # logs/calls.jsonl = bukti pemanggilan API mitra (TST-5)
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: delight-connect-tunnel
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate --url http://delight-connect:4000
+    depends_on:
+      - delight-connect
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.25
