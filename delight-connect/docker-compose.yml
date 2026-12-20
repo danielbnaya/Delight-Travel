@@ -17,7 +17,7 @@ services:
       - PORT=4000
       - LOG_DIR=/app/logs
     ports:
-      - "127.0.0.1:4001:4000"   # hanya bisa diakses dari laptop sendiri; publik lewat tunnel
+      - "127.0.0.1:4000:4000"   # hanya bisa diakses dari laptop sendiri; publik lewat tunnel
     volumes:
       - ./logs:/app/logs         # logs/calls.jsonl = bukti pemanggilan API mitra (TST-5)
     restart: unless-stopped

@@ -41,7 +41,7 @@ Delight Connect berjalan di laptop dan dibuka lewat Cloudflare quick tunnel (`*.
 docker compose --profile tunnel up -d --build
 ```
 
-Langkah lengkap ada di [`DEPLOY-LAPTOP.md`](delight-connect/DEPLOY-LAPTOP.md), langkah memindahkan perantara dari STB di [`LANGKAH-STB.md`](delight-connect/LANGKAH-STB.md), dan draf kesepakatan dengan Bis.In dan OnTime di [`KESEPAKATAN-INTEGRASI.md`](delight-connect/KESEPAKATAN-INTEGRASI.md). Dokumentasi layanan tersedia di `/docs`, status dependensi di `/health/deps`, dan bukti pemanggilan di `/logs/recent`.
+Langkah lengkap ada di [`DEPLOY-LAPTOP.md`](delight-connect/DEPLOY-LAPTOP.md). Dokumentasi layanan tersedia di `/docs`, status dependensi di `/health/deps`, dan bukti pemanggilan di `/logs/recent`.
 
 ## Backend di STB
 
